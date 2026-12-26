@@ -1,5 +1,6 @@
 from tests.conftest import auth_headers
 from app.models import BrandAccount, CreatorProfile, User
+from app.core.utils import new_id
 
 
 def _csrf_headers(client):
@@ -70,6 +71,48 @@ def test_creator_registration_persists_profile_username_and_restricts_brand_acce
         headers=auth_headers(user.id, user.role),
         json={"name": "Unauthorized Brand"},
     ).status_code == 403
+
+
+def test_public_verified_brand_discovery_and_brand_page(client, db):
+    owner = User(
+        id=new_id(),
+        email="public-brand-owner@example.com",
+        password_hash="unused",
+        name="Public Brand Owner",
+        role="customer",
+        account_type="brand",
+    )
+    db.add(owner)
+    db.flush()
+    brand = BrandAccount(
+        id=new_id(),
+        owner_user_id=owner.id,
+        name="Northstar Organics",
+        slug="northstar-organics",
+        business_type="brand",
+        category="organic",
+        secondary_categories=["food"],
+        service_areas=["Pune", "Mumbai"],
+        city="Pune",
+        state="Maharashtra",
+        country="India",
+        description="Verified organic products",
+        website_url="https://northstar.example",
+        verification_status="verified",
+        status="active",
+    )
+    db.add(brand)
+    db.commit()
+
+    discovery = client.get("/api/v1/public/brands")
+    assert discovery.status_code == 200, discovery.text
+    assert discovery.json()[0]["slug"] == "northstar-organics"
+    assert discovery.json()[0]["secondary_categories"] == ["food"]
+
+    page = client.get("/api/v1/public/brands/northstar-organics")
+    assert page.status_code == 200, page.text
+    assert page.json()["name"] == "Northstar Organics"
+    assert page.json()["approved_reels"] == []
 
 
 def test_workspace_username_conflicts_and_customer_enquiry_isolation(client):

@@ -85,6 +85,13 @@ def _brand_account_data(db: Session, account: BrandAccount, user_id: str) -> dic
         description=account.description,
         website_url=account.website_url,
         city=account.city,
+        state=account.state,
+        country=account.country,
+        phone=account.phone,
+        category=account.category,
+        secondary_categories=account.secondary_categories or [],
+        service_areas=account.service_areas or [],
+        logo_path=account.logo_path,
         seller_id=account.seller_id,
         verification_status=account.verification_status,
         verification_note=account.verification_note,
@@ -208,7 +215,9 @@ def _campaign_data(db: Session, campaign: BrandCampaign) -> dict:
     return {
         **{key: getattr(campaign, key) for key in (
             "id", "brand_account_id", "seller_id", "website_id", "product_id", "title", "brief",
-            "objective", "placements", "target_city", "target_category", "target_interests",
+            "objective", "placements", "target_city", "target_category", "target_service_areas", "target_interests",
+            "target_state", "target_country", "target_languages", "target_age_groups", "deliverables",
+            "compensation_type", "application_deadline", "terms_and_conditions",
             "creator_required", "budget_paise", "creator_budget_paise", "affiliate_budget_paise",
             "currency", "starts_at",
             "ends_at", "status", "review_note", "reviewed_at", "created_at",
@@ -1626,6 +1635,129 @@ def unpublish_promotion(
     audit.record(db, user, "promotion.unpublished", "approved_promotion", promotion.id)
     db.commit()
     return {"message": "Promotion unpublished"}
+
+
+@router.get("/public/brands")
+def public_brands(
+    db: Session = Depends(get_db),
+    category: str | None = Query(default=None, max_length=120),
+    location: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    query = db.query(BrandAccount).filter(
+        BrandAccount.status == "active",
+        BrandAccount.verification_status == "verified",
+    )
+    if category:
+        query = query.filter(BrandAccount.category.ilike(f"%{category.strip()}%"))
+    if location:
+        query = query.filter(or_(
+            BrandAccount.city.ilike(f"%{location.strip()}%"),
+            BrandAccount.state.ilike(f"%{location.strip()}%"),
+        ))
+    rows = query.order_by(BrandAccount.updated_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "slug": row.slug,
+            "category": row.category,
+            "secondary_categories": row.secondary_categories or [],
+            "city": row.city,
+            "state": row.state,
+            "country": row.country,
+            "description": row.description,
+            "website_url": row.website_url,
+            "logo_path": row.logo_path,
+            "seller_id": row.seller_id,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/public/brands/{brand_slug}")
+def public_brand_page(brand_slug: str, db: Session = Depends(get_db)):
+    brand = db.query(BrandAccount).filter(
+        BrandAccount.slug == brand_slug,
+        BrandAccount.status == "active",
+        BrandAccount.verification_status == "verified",
+    ).first()
+    if not brand:
+        raise NotFound("Brand page not found")
+    seller = db.get(Seller, brand.seller_id) if brand.seller_id else None
+    products = []
+    if seller:
+        products = db.query(Product).filter(
+            Product.seller_id == seller.id,
+            Product.status == "active",
+        ).order_by(Product.created_at.desc()).limit(30).all()
+    now = utcnow()
+    campaigns = db.query(BrandCampaign).filter(
+        BrandCampaign.brand_account_id == brand.id,
+        BrandCampaign.status == "active",
+        or_(BrandCampaign.starts_at.is_(None), BrandCampaign.starts_at <= now),
+        or_(BrandCampaign.ends_at.is_(None), BrandCampaign.ends_at >= now),
+    ).order_by(BrandCampaign.created_at.desc()).limit(30).all()
+    approved_posts = db.query(CreatorPost).filter(
+        CreatorPost.brand_id == brand.id,
+        CreatorPost.status == "approved",
+        CreatorPost.visibility == "public",
+        or_(CreatorPost.expires_at.is_(None), CreatorPost.expires_at > now),
+    ).order_by(CreatorPost.created_at.desc()).limit(30).all()
+    return {
+        "id": brand.id,
+        "name": brand.name,
+        "slug": brand.slug,
+        "seller_id": brand.seller_id,
+        "category": brand.category,
+        "secondary_categories": brand.secondary_categories or [],
+        "description": brand.description,
+        "city": brand.city,
+        "state": brand.state,
+        "country": brand.country,
+        "website_url": brand.website_url,
+        "logo_path": brand.logo_path,
+        "service_areas": brand.service_areas or [],
+        "products": [
+            {
+                "id": product.id,
+                "name": product.name,
+                "slug": product.slug,
+                "price_paise": product.price_paise,
+                "category_id": product.category_id,
+                "city": product.city,
+            }
+            for product in products
+        ],
+        "campaigns": [
+            {
+                "id": campaign.id,
+                "title": campaign.title,
+                "brief": campaign.brief,
+                "target_city": campaign.target_city,
+                "target_service_areas": campaign.target_service_areas or [],
+                "target_category": campaign.target_category,
+                "compensation_type": campaign.compensation_type,
+                "application_deadline": campaign.application_deadline,
+                "status": campaign.status,
+            }
+            for campaign in campaigns
+        ],
+        "approved_reels": [
+            {
+                "id": post.id,
+                "creator_id": post.creator_id,
+                "campaign_id": post.campaign_id,
+                "product_id": post.product_id,
+                "media_url": post.media_url,
+                "caption": post.caption,
+                "hashtags": post.hashtags or [],
+                "created_at": post.created_at,
+            }
+            for post in approved_posts
+            if post.content_type == "reel"
+        ],
+    }
 
 
 @router.get("/public/promotions", response_model=list[SponsoredCampaignOut])
