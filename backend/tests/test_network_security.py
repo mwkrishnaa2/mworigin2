@@ -45,7 +45,16 @@ def test_production_settings_reject_low_entropy_secret():
 def test_production_settings_accept_generated_entropy_secret():
     import secrets
     secret = secrets.token_urlsafe(48)
-    settings_value = Settings(environment="production", secret_key=secret)
+    settings_value = Settings(
+        environment="production",
+        secret_key=secret,
+        redis_url="redis://redis:6379/0",
+        cookie_secure=True,
+        require_external_order_signature=True,
+        database_url="postgresql+psycopg://minuteway:secret@db:5432/minuteway",
+        public_base_url="https://example.com",
+        cors_origins="https://example.com",
+    )
     assert settings_value.secret_key == secret
 
 
@@ -185,6 +194,7 @@ def test_compose_and_deploy_configs_have_no_insecure_secret_fallback():
     assert 'redis:' in deploy
     assert 'worker:' in deploy
     assert 'REDIS_URL: redis://redis:6379/0' in deploy
+    assert '/ready' in deploy
 
 
 def _request(peer: str, forwarded: str = "") -> Request:

@@ -16,6 +16,7 @@ from app.core.csrf import CSRFMiddleware
 from app.core.db import Base, SessionLocal, engine
 from app.core.errors import AppError, app_error_handler
 from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.readiness import readiness_payload
 from app.services.seed import seed_reference_data
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,10 @@ class PublicUploads(StaticFiles):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     configure_logging()
+    if settings.environment.lower() == "production":
+        readiness = readiness_payload()
+        if readiness["status"] != "ready":
+            raise RuntimeError("Production readiness checks failed during startup")
     if settings.environment != "production":
         Base.metadata.create_all(bind=engine)
     Path(settings.upload_dir).mkdir(parents=True, exist_ok=True)
@@ -95,3 +100,11 @@ app.mount("/uploads", PublicUploads(directory=settings.upload_dir, check_dir=Fal
 @app.get("/health", tags=["system"])
 def health():
     return {"status": "ok", "service": "minuteway-api", "environment": settings.environment}
+
+
+@app.get("/ready", tags=["system"])
+def ready():
+    payload = readiness_payload()
+    if payload["status"] != "ready":
+        return JSONResponse(status_code=503, content=payload)
+    return payload

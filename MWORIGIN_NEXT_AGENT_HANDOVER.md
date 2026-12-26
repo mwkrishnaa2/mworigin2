@@ -234,7 +234,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **OPS-02 — Production startup/configuration fail-closed policy**
 
-- **Status/root cause:** production Compose requests required secrets/secure cookies, but there is no complete application startup validation for every strong secret, proxy, Redis or origin assumption.
+- **Status/root cause:** locally implemented. Production startup now validates required Redis, secure cookies, external-order signatures, PostgreSQL runtime, HTTPS public URL and CORS; `/health` and `/ready` are separated. Staging dependency and proxy evidence remains pending.
 - **Start:** `backend/app/core/config.py`, `backend/app/main.py`, `deploy/docker-compose.prod.yml`, `deploy/README.md`.
 - **Next action:** define and validate production-only required settings and trusted network topology; remove ambiguous unsafe deployment paths only after testing.
 - **Dependencies:** deployment owner and approved secret manager values (names only in docs).

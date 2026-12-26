@@ -77,6 +77,18 @@ class Settings(BaseSettings):
             entropy = -sum((count / len(secret)) * math.log2(count / len(secret)) for count in counts.values())
             if len(counts) < 12 or entropy < 3.5:
                 raise ValueError("SECRET_KEY has insufficient entropy in production")
+            if not self.redis_url:
+                raise ValueError("REDIS_URL is required in production")
+            if not self.cookie_secure:
+                raise ValueError("COOKIE_SECURE must be true in production")
+            if not self.require_external_order_signature:
+                raise ValueError("REQUIRE_EXTERNAL_ORDER_SIGNATURE must be true in production")
+            if self.database_url.startswith("sqlite"):
+                raise ValueError("SQLite is not supported for the production runtime")
+            if not self.public_base_url.startswith("https://"):
+                raise ValueError("PUBLIC_BASE_URL must use HTTPS in production")
+            if "*" in self.cors_origins:
+                raise ValueError("Wildcard CORS origins are not allowed in production")
         return self
 
     @field_validator("trusted_proxy_cidrs")
