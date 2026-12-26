@@ -65,7 +65,7 @@ Canonical `User`, `Seller`, `Product`, `Enquiry`, `Quotation` and `Order` record
 - ORM now declares the Brand/Creator fields that migrations already create; enquiry status matches the actual 20-character canonical status width (`converted_externally` is 20 characters).
 - Redundant non-unique lookup indexes that duplicated unique constraints were removed by forward revision `crm003`; the constraints themselves remain.
 - Fresh disposable SQLite `upgrade head` and `alembic check` pass. Downgrade/re-upgrade from `crm003` passed and a canonical `converted_externally` enquiry remained present.
-- PostgreSQL and representative pre-existing production/staging data were not available and remain unverified.
+- PostgreSQL 16 fresh upgrade and `alembic check` pass on a disposable database. Custom-format dump/restore and merge-head downgrade/re-upgrade preserve canonical sample data. Representative pre-existing production/staging snapshots and production media backup remain unverified.
 
 ### Brand, Creator, sponsored ads, Admin and App Marketplace
 
@@ -150,7 +150,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **DB-01 — Validate supported PostgreSQL and historical upgrade paths**
 
-- **Status/root cause:** SQLite `crm003` head is clean; there was no safe disposable PostgreSQL DB or representative old snapshot.
+- **Status/root cause:** SQLite and disposable PostgreSQL 16 head `667daf571701` are clean. A PostgreSQL fresh upgrade, custom-format dump/restore and merge-head downgrade/re-upgrade pass; representative old snapshots and production media remain unverified.
 - **Start:** `backend/alembic/versions/`, `backend/alembic.ini`, `docs/DATABASE_INTEGRITY_AUDIT.md`.
 - **Next action:** provision an isolated disposable PostgreSQL database (no production credentials/data), apply `alembic upgrade head`, run `alembic check`, and exercise the CRM/ads/enquiry writes. Verify a supported prior revision snapshot if available.
 - **Dependencies:** isolated Postgres service/version matching deployment; not production credentials.
