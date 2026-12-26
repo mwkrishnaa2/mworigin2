@@ -1955,7 +1955,7 @@ class DeveloperTestStoreLogOut(ORMModel):
 
 
 class AppReviewIn(BaseModel):
-    action: Literal["approve", "reject", "suspend"]
+    action: Literal["approve", "reject", "request_changes", "suspend"]
     reason: str = Field(default="", max_length=2000)
 
 

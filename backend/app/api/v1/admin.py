@@ -1858,6 +1858,10 @@ def review_app(
         app.status = "rejected"
         app.rejection_reason = payload.reason.strip() or "Did not meet marketplace requirements."
         body = f"Your app '{app.name}' was rejected: {app.rejection_reason}"
+    elif payload.action == "request_changes":
+        app.status = "changes_requested"
+        app.rejection_reason = payload.reason.strip() or "Changes requested before approval."
+        body = f"Your app '{app.name}' needs changes: {app.rejection_reason}"
     else:
         app.status = "suspended"
         app.rejection_reason = payload.reason.strip()

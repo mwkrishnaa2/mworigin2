@@ -87,6 +87,20 @@ def _app_by_slug(db: Session, slug: str) -> App:
     return app
 
 
+def _app_for_installation(db: Session, seller_id: str, slug: str) -> App:
+    app = db.query(App).filter(App.slug == slug).first()
+    if not app:
+        raise NotFound("App not found")
+    installation = (
+        db.query(AppInstallation)
+        .filter(AppInstallation.app_id == app.id, AppInstallation.seller_id == seller_id)
+        .first()
+    )
+    if not installation:
+        raise NotFound("App not found")
+    return app
+
+
 def _installation(db: Session, seller_id: str, app_id: str) -> AppInstallation | None:
     return (
         db.query(AppInstallation)
@@ -258,7 +272,7 @@ def uninstall(
     user: CurrentUser,
     db: Session = Depends(get_db),
 ):
-    app = _app_by_slug(db, slug)
+    app = _app_for_installation(db, seller.id, slug)
     app_service.uninstall(db, seller, app)
     audit.record(db, user, "app.uninstalled", "app", app.id)
     db.commit()
@@ -273,7 +287,7 @@ def update_installation(
     user: CurrentUser,
     db: Session = Depends(get_db),
 ):
-    app = _app_by_slug(db, slug)
+    app = _app_for_installation(db, seller.id, slug)
     installation = app_service.update_installation(
         db,
         seller,

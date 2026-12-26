@@ -23,8 +23,14 @@ export default function AdminApps() {
   const [actionError, setActionError] = useState('')
   const [busy, setBusy] = useState('')
 
-  async function review(app: AppListing, action: 'approve' | 'reject' | 'suspend') {
-    const reason = action === 'approve' ? '' : prompt(action === 'reject' ? 'Rejection reason' : 'Suspension reason') ?? ''
+  async function review(app: AppListing, action: 'approve' | 'reject' | 'request_changes' | 'suspend') {
+    const reason = action === 'approve'
+      ? ''
+      : prompt(action === 'reject'
+        ? 'Rejection reason'
+        : action === 'request_changes'
+          ? 'Requested changes'
+          : 'Suspension reason') ?? ''
     if (action !== 'approve' && !reason) return
     setBusy(app.id)
     setActionError('')
@@ -50,7 +56,7 @@ export default function AdminApps() {
       {view === 'apps' ? (
         <>
           <div className="pill-row mb-2">
-            {['pending', 'approved', 'rejected', 'suspended'].map((value) => (
+            {['pending', 'approved', 'changes_requested', 'rejected', 'suspended'].map((value) => (
               <button key={value} className={`pill ${status === value ? 'active' : ''}`} onClick={() => setStatus(value)}>{value}</button>
             ))}
           </div>
@@ -67,6 +73,7 @@ export default function AdminApps() {
                       {app.status === 'pending' ? (
                         <>
                           <button className="btn btn-primary btn-sm" disabled={busy === app.id} onClick={() => void review(app, 'approve')}>Approve</button>
+                          <button className="btn btn-ghost btn-sm" disabled={busy === app.id} onClick={() => void review(app, 'request_changes')}>Request changes</button>
                           <button className="btn btn-ghost btn-sm" disabled={busy === app.id} onClick={() => void review(app, 'reject')}>Reject</button>
                         </>
                       ) : null}

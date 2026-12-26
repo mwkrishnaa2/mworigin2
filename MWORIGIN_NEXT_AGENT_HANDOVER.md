@@ -72,7 +72,7 @@ Canonical `User`, `Seller`, `Product`, `Enquiry`, `Quotation` and `Order` record
 - Brand and Creator use separate workspaces backed by canonical MinuteWay/MWOrigin user/business/product relationships. Campaigns, collaboration, creator profile/social/moderation and deliverable revision foundations are implemented, but the complete requested product lifecycle is not.
 - Native sponsored ads have campaign/creative/placement/budget/event/conversion structures and advertiser/admin interfaces. Billing/reconciliation, fraud resistance, qualified-lead guarantees, broad placements and verified revenue attribution remain incomplete. Sponsored labels and ad ranking must not silently alter organic relevance.
 - Admin verification/moderation, trust, audit, users/customer CRM, apps and ad controls exist. Route-by-route PII audit coverage and retention/deletion are not complete.
-- App developer marketplace and installation foundations exist. The separate remote `issue-4-app-ecosystem-phase-0-1` branch contains additional developer test-store work not merged into `main`; see Section E.
+- App developer marketplace and installation foundations exist. Developer/test-store isolation, app review and request-changes workflows, OAuth scope containment, seller install/update/uninstall and replay metadata are implemented and locally tested. Browser journeys and live provider verification remain pending.
 - Relevant reports: [feature gap matrix](docs/FEATURE_GAP_MATRIX.md), [sponsored ads audit](docs/MINUTEWAY_SPONSORED_ADS_CURRENT_AUDIT.md), [security/privacy audit](docs/SECURITY_PRIVACY_AUDIT.md).
 
 ### Integrations, analytics and AdSense

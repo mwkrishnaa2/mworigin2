@@ -330,6 +330,9 @@ def test_developer_app_metadata_and_install_contract(client, db):
     assert installed["subscription_status"] == "trialing"
     assert installed["installed_version"] == "2.0.0"
 
+    public = client.get("/api/v1/public/sites/contract-shop").json()
+    assert any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
+
     overreach = client.post(
         f"/api/v1/seller/apps/{app['slug']}/install",
         json={"scopes": ["orders:write"]},
@@ -337,8 +340,63 @@ def test_developer_app_metadata_and_install_contract(client, db):
     )
     assert overreach.status_code == 422
 
+    oauth_overreach = client.post(
+        f"/api/v1/developer/apps/{app['id']}/oauth-clients",
+        json={"redirect_uris": ["https://example.com/callback"], "scopes": ["orders:write"]},
+        headers=dev_headers,
+    )
+    assert oauth_overreach.status_code == 422
+
+    version_update = client.patch(
+        f"/api/v1/developer/apps/{app['id']}",
+        json={"version": "2.0.1"},
+        headers=dev_headers,
+    )
+    assert version_update.status_code == 200
+    assert version_update.json()["status"] == "changes_requested"
+    assert client.get(f"/api/v1/apps/{app['slug']}").status_code == 404
+
+    resubmitted = client.post(
+        f"/api/v1/developer/apps/{app['id']}/submit",
+        headers=dev_headers,
+    )
+    assert resubmitted.status_code == 200
+    assert resubmitted.json()["status"] == "pending"
+
+    changes_requested = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "request_changes", "reason": "Update the privacy permissions explanation."},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert changes_requested.status_code == 200
+    assert changes_requested.json()["status"] == "changes_requested"
+
+    final_resubmission = client.post(
+        f"/api/v1/developer/apps/{app['id']}/submit",
+        headers=dev_headers,
+    )
+    assert final_resubmission.status_code == 200
+    reapproved = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "approve"},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert reapproved.status_code == 200
+
+    suspended = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "suspend", "reason": "Temporary safety review."},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert suspended.status_code == 200
+    uninstall = client.delete(
+        f"/api/v1/seller/apps/{app['slug']}/install",
+        headers=seller_headers,
+    )
+    assert uninstall.status_code == 200, uninstall.text
+
     public = client.get("/api/v1/public/sites/contract-shop").json()
-    assert any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
+    assert not any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
 
 
 def test_developer_enable_preserves_seller_role_and_test_store_isolation(client, db):

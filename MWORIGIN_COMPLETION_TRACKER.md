@@ -15,7 +15,7 @@ Statuses describe repository evidence, not live production deployment.
 | SEC-01 | **Next** | Trust/payment evidence provenance | Pending | Trace seller payment/delivery updates through trust and public reporting; stop treating manual “paid” as provider verified; add regression tests. |
 | PRIV-01 | High | Privacy/proof lifecycle | Partial | Validate image contents, legacy private storage, PII access/export audit, retention/deletion and consent with legal/product decisions. |
 | AUTH-01 | High | Registration fixes | Unmerged remote branch | Review `origin/fix/registration-500-audit` commits `867cac8`, `e239a09`; selectively integrate after tests/schema review. |
-| APP-01 | High | Developer test stores | Unmerged remote branch | Review `origin/issue-4-app-ecosystem-phase-0-1` commits `daf0095`, `4ed9dbb` for isolation, migration, rate limits and CI. |
+| APP-01 | High | App Ecosystem Phase 0/1 | Implemented locally; browser/provider checks pending | Developer/test-store APIs, app review/request-changes/version updates, OAuth scope containment, seller install/update/uninstall and replay-safe webhook envelopes are implemented and covered locally. Production topology, live providers and browser journeys remain unverified. |
 | OPS-01 | High | Durable queue and production worker | Pending | Replace destructive `BLPOP` with acknowledged/recoverable job handling; add Redis/worker service and retry/dead-letter tests. |
 | OPS-02 | High | Readiness/config validation | Pending | Add production-only fail-closed startup validation and dependency-aware readiness; preserve liveness endpoint. |
 | OPS-03 | High | Backups and restore | Pending | Define RPO/RTO and add isolated PostgreSQL/media backup/restore rehearsal; no production mutation. |
@@ -30,9 +30,11 @@ Statuses describe repository evidence, not live production deployment.
 
 ## Latest local verification
 
+- Feature branch audit fixes: full backend suite passed on 2026-12-26, with App Ecosystem/security/external-order focused regressions included.
+- Frontend: 10 tests passed; TypeScript and Vite production build passed on the feature branch.
+- Fresh SQLite migration upgrade reached single head `667daf571701`; `alembic check` reported no new upgrade operations.
+- Security fixes locally verified: weak production JWT secrets rejected, external supplier fallback event keys deduplicate replayed timestamps, webhook deliveries include timestamp/delivery ID and signed envelopes.
 - Backend: full test suite passed; 95 test cases were exercised; one Starlette/httpx `TestClient` deprecation warning.
-- Frontend: 10 tests passed; TypeScript and Vite production build passed.
-- Fresh SQLite migration to `crm003`, `alembic check`, downgrade/re-upgrade and canonical enquiry preservation passed.
 - Vite advisory: 780.70 kB minified main JavaScript chunk.
 - PostgreSQL, browser E2E, production deployment, live providers, backups/restores and egress topology are not verified.
 
