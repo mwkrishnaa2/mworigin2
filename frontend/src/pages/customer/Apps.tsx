@@ -3,9 +3,11 @@ import { EmptyState, ErrorNote, PageLoader } from '../../components/ui'
 import { titleCase } from '../../lib/format'
 import type { AppListing } from '../../lib/types'
 import { useApi } from '../../lib/useApi'
+import { useAuth } from '../../lib/auth'
 
 export default function Apps() {
   const { data, loading, error } = useApi<AppListing[]>('/apps')
+  const { user } = useAuth()
 
   return (
     <div className="container section">
@@ -32,7 +34,9 @@ export default function Apps() {
                 {app.scopes.map((scope) => <span className="badge" key={scope}>{scope}</span>)}
               </div>
               <div className="row mt-2">
-                <Link className="btn btn-ghost btn-sm" to="/seller/apps">Manage in seller dashboard</Link>
+                {user?.role === 'seller' ? (
+                  <Link className="btn btn-ghost btn-sm" to="/seller/apps">Manage in seller dashboard</Link>
+                ) : null}
                 {app.website_url ? (
                   <a className="btn btn-sm" href={app.website_url} target="_blank" rel="noreferrer">Website</a>
                 ) : null}

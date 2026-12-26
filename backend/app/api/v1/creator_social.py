@@ -10,6 +10,9 @@ from app.core.deps import CurrentAdmin, CurrentUser, OptionalUser
 from app.core.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.core.utils import new_id, utcnow
 from app.models import (
+    BrandAccount,
+    BrandCampaign,
+    Collaboration,
     CreatorBlock,
     CreatorComment,
     CreatorContentReport,
@@ -20,6 +23,7 @@ from app.models import (
     CreatorPostLike,
     CreatorProfile,
     CreatorSocialConnection,
+    Product,
     User,
 )
 from app.schemas.models import (
@@ -75,6 +79,11 @@ def _post_data(post: CreatorPost, profile: CreatorProfile) -> dict:
         ),
         "media_content_type": post.media_content_type,
         "caption": post.caption,
+        "brand_id": post.brand_id,
+        "seller_id": post.seller_id,
+        "product_id": post.product_id,
+        "campaign_id": post.campaign_id,
+        "hashtags": post.hashtags or [],
         "visibility": post.visibility,
         "status": post.status,
         "moderation_note": post.moderation_note,
@@ -166,9 +175,48 @@ def _create_post(
     storage_key: str | None = None,
     media_content_type: str = "",
     media_size_bytes: int | None = None,
+    brand_id: str | None = None,
+    product_id: str | None = None,
+    campaign_id: str | None = None,
+    hashtags: list[str] | None = None,
 ) -> CreatorPost:
     if not media_url and not storage_key:
         raise ValidationError("Upload media or provide an HTTPS media URL")
+    brand = db.get(BrandAccount, brand_id) if brand_id else None
+    campaign = db.get(BrandCampaign, campaign_id) if campaign_id else None
+    if campaign_id and (
+        not campaign
+        or campaign.status != "active"
+        or (brand_id and campaign.brand_account_id != brand_id)
+    ):
+        raise ValidationError("Select an active campaign linked to the Brand")
+    if campaign:
+        collaboration = db.query(Collaboration).filter(
+            Collaboration.campaign_id == campaign.id,
+            Collaboration.creator_id == profile.id,
+            Collaboration.status.in_(("active", "completed")),
+        ).first()
+        if not collaboration:
+            raise Forbidden("Only a creator with an active or completed collaboration may link this campaign")
+    if brand_id and (
+        not brand
+        or brand.status != "active"
+        or brand.verification_status != "verified"
+    ):
+        raise ValidationError("The Brand must be active and verified")
+    product = db.get(Product, product_id) if product_id else None
+    seller_id = brand.seller_id if brand else None
+    if product_id:
+        if (
+            not brand
+            or not seller_id
+            or not product
+            or product.seller_id != seller_id
+            or product.status != "active"
+        ):
+            raise ValidationError("The product must belong to the linked verified Brand store")
+        if campaign and campaign.product_id and campaign.product_id != product_id:
+            raise ValidationError("The product must match the linked campaign")
     post = CreatorPost(
         id=new_id(),
         creator_id=profile.id,
@@ -178,6 +226,15 @@ def _create_post(
         media_content_type=media_content_type,
         media_size_bytes=media_size_bytes,
         caption=caption.strip(),
+        brand_id=brand.id if brand else None,
+        seller_id=seller_id,
+        product_id=product.id if product else None,
+        campaign_id=campaign.id if campaign else None,
+        hashtags=[
+            item.strip().lower().lstrip("#")
+            for item in (hashtags or [])
+            if item.strip()
+        ],
         visibility=visibility,
         status="pending_review",
         expires_at=None,
@@ -211,6 +268,10 @@ def submit_creator_post(
     post = _create_post(
         db, user, profile, payload.content_type, payload.caption,
         payload.visibility, media_url=payload.media_url,
+        brand_id=payload.brand_id,
+        product_id=payload.product_id,
+        campaign_id=payload.campaign_id,
+        hashtags=payload.hashtags,
     )
     return _post_data(post, profile)
 
@@ -222,6 +283,10 @@ def upload_creator_post(
     content_type: str = Form(..., pattern="^(post|reel|story)$"),
     caption: str = Form(default="", max_length=3000),
     visibility: str = Form(default="public", pattern="^(public|followers|private)$"),
+    brand_id: str | None = Form(default=None),
+    product_id: str | None = Form(default=None),
+    campaign_id: str | None = Form(default=None),
+    hashtags: str = Form(default=""),
     file: UploadFile = File(...),
 ):
     profile = _creator_profile(db, user)
@@ -234,6 +299,10 @@ def upload_creator_post(
         post = _create_post(
             db, user, profile, content_type, caption, visibility,
             storage_key=storage_key, media_content_type=media_type, media_size_bytes=len(data),
+            brand_id=brand_id,
+            product_id=product_id,
+            campaign_id=campaign_id,
+            hashtags=[item for item in hashtags.split(",") if item.strip()],
         )
         created = True
     finally:
@@ -267,6 +336,9 @@ def public_creator_feed(
     user: OptionalUser,
     db: Session = Depends(get_db),
     content_type: str | None = Query(default=None, pattern="^(post|reel|story)$"),
+    hashtag: str | None = Query(default=None, max_length=80),
+    category: str | None = Query(default=None, max_length=120),
+    location: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=20, ge=1, le=50),
 ):
     query = (
@@ -276,18 +348,52 @@ def public_creator_feed(
             CreatorPost.status == "approved",
             CreatorProfile.status == "active",
             CreatorProfile.is_discoverable.is_(True),
-            CreatorPost.visibility.in_(("public", "followers")),
             or_(CreatorPost.expires_at.is_(None), CreatorPost.expires_at > utcnow()),
         )
     )
+    if user is None:
+        query = query.filter(CreatorPost.visibility == "public")
+    else:
+        query = query.filter(CreatorPost.visibility.in_(("public", "followers")))
     if content_type:
         query = query.filter(CreatorPost.content_type == content_type)
     rows = query.order_by(CreatorPost.created_at.desc()).limit(limit).all()
-    return [
-        _public_post_data(db, post, profile, user)
-        for post, profile in rows
-        if _can_view(db, post, profile, user)
-    ]
+    visible = []
+    normalized = hashtag.strip().lower().lstrip("#") if hashtag else ""
+    for post, profile in rows:
+        if normalized and normalized not in [
+            str(item).lower().lstrip("#") for item in (post.hashtags or [])
+        ]:
+            continue
+        brand = db.get(BrandAccount, post.brand_id) if post.brand_id else None
+        if category:
+            category_term = category.strip().lower()
+            creator_category = (profile.category or "").lower()
+            brand_category = (brand.category or "").lower() if brand else ""
+            brand_secondary = [
+                str(item).lower()
+                for item in (brand.secondary_categories or [])
+            ] if brand else []
+            if not (
+                category_term in creator_category
+                or category_term in brand_category
+                or any(category_term in item for item in brand_secondary)
+            ):
+                continue
+        if location:
+            location_term = location.strip().lower()
+            locations = [profile.location or ""]
+            if brand:
+                locations.extend([
+                    brand.city or "",
+                    brand.state or "",
+                    *(brand.service_areas or [])
+                ])
+            if not any(location_term in str(item).lower() for item in locations if item):
+                continue
+        if _can_view(db, post, profile, user):
+            visible.append(_public_post_data(db, post, profile, user))
+    return visible
 
 
 @router.get("/public/creator-profiles")

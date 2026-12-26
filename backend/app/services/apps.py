@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import APP_CATEGORIES
 from app.core.errors import ValidationError
-from app.core.utils import utcnow
+from app.core.utils import new_id, utcnow
 from app.core.webhook_urls import parse_webhook_url
 from app.models import (
     App,
@@ -404,6 +404,11 @@ def _event(
     payload: dict | None = None,
     status: str = "ok",
 ) -> AppEvent:
+    safe_payload = dict(payload or {})
+    if "config" in safe_payload and isinstance(safe_payload["config"], dict):
+        safe_payload["config"] = dict(safe_payload["config"])
+        if "webhook_secret" in safe_payload["config"]:
+            safe_payload["config"]["webhook_secret"] = "[stored-secret]"
     row = AppEvent(
         app_id=app.id,
         seller_id=seller.id,
@@ -411,7 +416,7 @@ def _event(
         event_type=event_type,
         status=status,
         message=message,
-        payload=payload or {},
+        payload=safe_payload,
     )
     db.add(row)
     if installation:
@@ -426,6 +431,8 @@ def install(
     scopes: list[str] | None,
     config: dict | None,
 ) -> AppInstallation:
+    if app.status != "approved":
+        raise ValidationError("Only approved apps can be installed")
     profile = seller_profile(db, seller)
     comp = compatibility(app, profile)
     if not comp["compatible"]:
@@ -498,6 +505,8 @@ def update_installation(
     scopes: list[str] | None = None,
     installed_version: str | None = None,
 ) -> AppInstallation:
+    if app.status != "approved":
+        raise ValidationError("Suspended or unapproved apps cannot be configured")
     installation = (
         db.query(AppInstallation)
         .filter(AppInstallation.app_id == app.id, AppInstallation.seller_id == seller.id)
@@ -558,11 +567,18 @@ def dispatch_app_event(db: Session, seller_id: str, event: str, payload: dict) -
     )
     count = 0
     for installation, app in rows:
+        if app.status != "approved":
+            installation.enabled = False
+            continue
         if not app.extension_slots:
             continue
         config = installation.config or {}
         url = (config.get("webhook_url") or "").strip()
         if not url:
+            continue
+        secret = str(config.get("webhook_secret") or "").strip()
+        if len(secret) < 16:
+            report_error(db, seller, app, "Webhook secret is missing or too short.")
             continue
         try:
             parse_webhook_url(url)
@@ -579,10 +595,9 @@ def dispatch_app_event(db: Session, seller_id: str, event: str, payload: dict) -
                 "app_id": app.id,
                 "seller_id": seller_id,
                 "installation_id": installation.id,
+                "delivery_id": new_id(),
                 "event": event,
                 "payload": payload,
-                "url": url,
-                "secret": config.get("webhook_secret") or "",
             },
         )
         count += 1

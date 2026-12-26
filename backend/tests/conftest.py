@@ -1,10 +1,20 @@
 import os
 import uuid
+import atexit
+from pathlib import Path
 
-os.environ["DATABASE_URL"] = "sqlite:///./test_minuteway.db"
+TEST_DB = Path(__file__).resolve().parent.parent / f"test_minuteway_{os.getpid()}.db"
+os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB}"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["ENVIRONMENT"] = "test"
 os.environ["SECRET_KEY"] = "test-only-secret-key-for-minuteway-automated-tests-2026"
+
+
+def _remove_test_db() -> None:
+    TEST_DB.unlink(missing_ok=True)
+
+
+atexit.register(_remove_test_db)
 
 import pytest
 from fastapi.testclient import TestClient

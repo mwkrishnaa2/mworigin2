@@ -18,6 +18,7 @@ export interface CreatorSocialPost {
   creator_id: string
   creator_name: string
   category: string
+  secondary_categories?: string[]
   content_type: 'post' | 'reel' | 'story'
   media_url: string
   media_content_type?: string
@@ -215,6 +216,10 @@ export interface BrandCampaign {
   target_city: string
   target_category: string
   target_interests?: string[]
+  target_service_areas?: string[]
+  compensation_type?: 'paid' | 'barter' | 'affiliate'
+  application_deadline?: string | null
+  terms_and_conditions?: string
   creator_required?: boolean
   budget_paise: number
   creator_budget_paise?: number
@@ -236,6 +241,9 @@ export interface BrandAccount {
   slug: string
   business_type: string
   category?: string
+  secondary_categories?: string[]
+  service_areas?: string[]
+  logo_path?: string
   description: string
   website_url: string
   city: string

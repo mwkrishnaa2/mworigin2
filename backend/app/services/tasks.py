@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import smtplib
+import time
 from email.message import EmailMessage
 
 import httpx
@@ -14,6 +15,18 @@ from app.models import App, AppEvent, AppInstallation, Notification, Seller, Use
 from app.services.safe_webhooks import post_webhook
 
 logger = logging.getLogger(__name__)
+
+
+def _signed_webhook_envelope(secret: str, delivery_id: str, body: bytes, created_at: object) -> tuple[str, str, str]:
+    if isinstance(created_at, (int, float)):
+        timestamp = str(int(created_at))
+    elif hasattr(created_at, "timestamp"):
+        timestamp = str(int(created_at.timestamp()))
+    else:
+        timestamp = str(int(time.time()))
+    signed_message = f"{timestamp}.{delivery_id}.{body.decode()}".encode()
+    signature = hmac.new(secret.encode(), signed_message, hashlib.sha256).hexdigest()
+    return timestamp, delivery_id, signature
 
 
 def deliver_notification(payload: dict) -> None:
@@ -62,7 +75,12 @@ def deliver_webhook(payload: dict) -> None:
             db.commit()
             return
         body = json.dumps(delivery.payload, separators=(",", ":"), sort_keys=True).encode()
-        signature = hmac.new(endpoint.secret.encode(), body, hashlib.sha256).hexdigest()
+        timestamp, delivery_id, signature = _signed_webhook_envelope(
+            endpoint.secret,
+            delivery.id,
+            body,
+            delivery.created_at,
+        )
         delivery.attempts += 1
         try:
             status_code = post_webhook(
@@ -71,6 +89,8 @@ def deliver_webhook(payload: dict) -> None:
                 headers={
                     "Content-Type": "application/json",
                     "X-MinuteWay-Event": delivery.event,
+                    "X-MinuteWay-Timestamp": timestamp,
+                    "X-MinuteWay-Delivery-Id": delivery_id,
                     "X-MinuteWay-Signature": signature,
                 },
             )
@@ -108,18 +128,38 @@ def deliver_app_webhook(payload: dict) -> None:
         seller = db.get(Seller, payload.get("seller_id"))
         if not installation or not app or not seller:
             return
-        url = (payload.get("url") or "").strip()
+        if app.status != "approved" or installation.status != "active" or not installation.enabled:
+            return
+        config = installation.config or {}
+        url = str(config.get("webhook_url") or "").strip()
         if not url:
             return
         body = json.dumps(payload.get("payload") or {}, separators=(",", ":"), sort_keys=True).encode()
-        secret = payload.get("secret") or ""
-        signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest() if secret else ""
+        secret = str(config.get("webhook_secret") or "").strip()
+        delivery_id = payload.get("delivery_id") or ""
+        if len(secret) < 16 or len(set(secret)) < 8 or not delivery_id:
+            event = AppEvent(
+                app_id=app.id,
+                seller_id=seller.id,
+                installation_id=installation.id,
+                event_type="webhook_failed",
+                status="error",
+                message="Webhook delivery rejected because signing configuration is missing or invalid.",
+                payload={"event": payload.get("event")},
+            )
+            db.add(event)
+            db.commit()
+            return
+        timestamp = str(int(time.time()))
+        timestamp, delivery_id, signature = _signed_webhook_envelope(secret, delivery_id, body, time.time())
         headers = {
             "Content-Type": "application/json",
             "X-MinuteWay-App": app.slug,
             "X-MinuteWay-Event": payload.get("event", ""),
         }
         if signature:
+            headers["X-MinuteWay-Timestamp"] = timestamp
+            headers["X-MinuteWay-Delivery-Id"] = delivery_id
             headers["X-MinuteWay-Signature"] = signature
         event = AppEvent(
             app_id=app.id,

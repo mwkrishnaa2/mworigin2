@@ -29,6 +29,7 @@ from app.models import (
 from app.schemas.models import (
     BrandAccountCreateIn,
     BrandAccountOut,
+    BrandAccountUpdateIn,
     BrandCampaignIn,
     BrandMembershipInviteIn,
     BrandMembershipOut,
@@ -85,6 +86,13 @@ def _brand_account_data(db: Session, account: BrandAccount, user_id: str) -> dic
         description=account.description,
         website_url=account.website_url,
         city=account.city,
+        state=account.state,
+        country=account.country,
+        phone=account.phone,
+        category=account.category,
+        secondary_categories=account.secondary_categories or [],
+        service_areas=account.service_areas or [],
+        logo_path=account.logo_path,
         seller_id=account.seller_id,
         verification_status=account.verification_status,
         verification_note=account.verification_note,
@@ -180,6 +188,79 @@ def _owned_campaign(db: Session, brand_account_id: str, campaign_id: str) -> Bra
     return campaign
 
 
+def _category_matches(candidate: str, allowed: list[str]) -> bool:
+    candidate_norm = (candidate or "").strip().lower()
+    if not candidate_norm:
+        return False
+    return any(
+        allowed_norm
+        and (
+            candidate_norm == allowed_norm
+            or candidate_norm in allowed_norm
+            or allowed_norm in candidate_norm
+        )
+        for allowed_norm in [
+            (item or "").strip().lower()
+            for item in allowed
+        ]
+    )
+
+
+def _location_matches(location: str, allowed: list[str]) -> bool:
+    location_norm = (location or "").strip().lower()
+    if not location_norm:
+        return False
+    return any(
+        location_norm == allowed_norm
+        or location_norm in allowed_norm
+        or allowed_norm in location_norm
+        for allowed_norm in [
+            (item or "").strip().lower()
+            for item in allowed
+            if (item or "").strip()
+        ]
+    )
+
+
+def _brand_allowed_categories(account: BrandAccount) -> list[str]:
+    return list(dict.fromkeys([
+        item.strip()
+        for item in ([account.category] + (account.secondary_categories or []))
+        if item and item.strip()
+    ]))
+
+
+def _brand_allowed_locations(account: BrandAccount) -> list[str]:
+    return list(dict.fromkeys([
+        item.strip()
+        for item in ([account.city] + (account.service_areas or []))
+        if item and item.strip()
+    ]))
+
+
+def _creator_matches_campaign(
+    creator: CreatorProfile,
+    account: BrandAccount,
+    campaign: BrandCampaign,
+) -> bool:
+    brand_categories = _brand_allowed_categories(account)
+    creator_categories = [creator.category] + (creator.secondary_categories or [])
+    if brand_categories and not any(
+        _category_matches(category, brand_categories)
+        for category in creator_categories
+    ):
+        return False
+    campaign_category = (campaign.target_category or "").strip()
+    if campaign_category and not _category_matches(campaign_category, creator_categories):
+        return False
+    allowed_locations = campaign.target_service_areas or (account.service_areas or [])
+    if campaign.target_city:
+        allowed_locations = [campaign.target_city] + allowed_locations
+    if allowed_locations and not _location_matches(creator.location, allowed_locations):
+        return False
+    return True
+
+
 def _brand_collaboration(db: Session, brand_account_id: str, collaboration_id: str) -> Collaboration:
     row = (
         db.query(Collaboration)
@@ -208,7 +289,9 @@ def _campaign_data(db: Session, campaign: BrandCampaign) -> dict:
     return {
         **{key: getattr(campaign, key) for key in (
             "id", "brand_account_id", "seller_id", "website_id", "product_id", "title", "brief",
-            "objective", "placements", "target_city", "target_category", "target_interests",
+            "objective", "placements", "target_city", "target_category", "target_service_areas", "target_interests",
+            "target_state", "target_country", "target_languages", "target_age_groups", "deliverables",
+            "compensation_type", "application_deadline", "terms_and_conditions",
             "creator_required", "budget_paise", "creator_budget_paise", "affiliate_budget_paise",
             "currency", "starts_at",
             "ends_at", "status", "review_note", "reviewed_at", "created_at",
@@ -287,6 +370,7 @@ def get_creator_profile(user: CurrentUser, db: Session = Depends(get_db)):
         "username": profile.username,
         "bio": profile.bio,
         "category": profile.category,
+        "secondary_categories": profile.secondary_categories or [],
         "location": profile.location,
         "portfolio_url": profile.portfolio_url,
         "platforms": profile.platforms or [],
@@ -329,6 +413,9 @@ def save_creator_profile(
     profile.username = username
     profile.bio = payload.bio.strip()
     profile.category = payload.category.strip()
+    profile.secondary_categories = list(dict.fromkeys(
+        item.strip() for item in payload.secondary_categories if item.strip()
+    ))
     profile.location = payload.location.strip()
     profile.portfolio_url = payload.portfolio_url
     profile.platforms = platforms
@@ -384,6 +471,18 @@ def create_brand_account(payload: BrandAccountCreateIn, user: CurrentUser, db: S
         description=payload.description.strip(),
         website_url=str(payload.website_url) if payload.website_url else "",
         city=payload.city.strip(),
+        state=payload.state.strip(),
+        country=payload.country.strip() or "India",
+        phone=payload.phone.strip(),
+        category=payload.category.strip(),
+        secondary_categories=list(dict.fromkeys(
+            item.strip() for item in payload.secondary_categories if item.strip()
+        )),
+        service_areas=list(dict.fromkeys(
+            item.strip() for item in payload.service_areas if item.strip()
+        )),
+        logo_path=payload.logo_path.strip(),
+        onboarding_completed=payload.onboarding_completed,
         registration_reference=payload.registration_reference.strip(),
         verification_status="pending",
         status="active",
@@ -420,6 +519,49 @@ def get_brand_account(brand_account_id: str, user: CurrentUser, db: Session = De
     account = _require_brand_permission(
         db, user.id, brand_account_id, ("owner", "admin", "campaign_manager", "analyst")
     )
+    return _brand_account_data(db, account, user.id)
+
+
+@router.patch("/brand/accounts/{brand_account_id}")
+def update_brand_account(
+    brand_account_id: str,
+    payload: BrandAccountUpdateIn,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+):
+    account = _require_brand_permission(db, user.id, brand_account_id, ("owner", "admin"))
+    if account.seller_id:
+        seller = db.get(Seller, account.seller_id)
+        if seller and payload.category.strip() and payload.category.strip() != seller.seller_type:
+            raise ValidationError(
+                "Store-linked Brand category changes require authorized verification",
+                {"seller_category": seller.seller_type},
+            )
+        if seller and payload.secondary_categories:
+            raise ValidationError(
+                "Store-linked secondary categories require authorized verification",
+                {"seller_category": seller.seller_type},
+            )
+    account.name = payload.name.strip()
+    account.business_type = payload.business_type
+    account.description = payload.description.strip()
+    account.website_url = str(payload.website_url).strip()
+    account.city = payload.city.strip()
+    account.state = payload.state.strip()
+    account.country = payload.country.strip() or "India"
+    account.phone = payload.phone.strip()
+    account.category = payload.category.strip()
+    account.secondary_categories = list(dict.fromkeys(
+        item.strip() for item in payload.secondary_categories if item.strip()
+    ))
+    account.service_areas = list(dict.fromkeys(
+        item.strip() for item in payload.service_areas if item.strip()
+    ))
+    account.logo_path = payload.logo_path.strip()
+    account.onboarding_completed = payload.onboarding_completed
+    audit.record(db, user, "brand.account_updated", "brand_account", account.id)
+    db.commit()
+    db.refresh(account)
     return _brand_account_data(db, account, user.id)
 
 
@@ -889,6 +1031,24 @@ def create_campaign(
     _require_brand_permission(db, user.id, account.id)
     if account.verification_status != "verified":
         raise Forbidden("Brand verification is required before creating campaigns")
+    brand_categories = _brand_allowed_categories(account)
+    if payload.target_category and brand_categories and not _category_matches(
+        payload.target_category, brand_categories
+    ):
+        raise ValidationError(
+            "Campaign category must match the verified Brand/Store category",
+            {"allowed_categories": brand_categories},
+        )
+    allowed_locations = list(dict.fromkeys([account.city] + (account.service_areas or [])))
+    requested_locations = [payload.target_city] + payload.target_service_areas
+    if allowed_locations and any(
+        location.strip() and not _location_matches(location, allowed_locations)
+        for location in requested_locations
+    ):
+        raise ValidationError(
+            "Campaign locations must be within the Brand/Store service areas",
+            {"allowed_locations": allowed_locations},
+        )
     seller_id = account.seller_id
     if payload.product_id:
         product = db.get(Product, payload.product_id)
@@ -902,6 +1062,9 @@ def create_campaign(
             raise NotFound("Store not found")
     if payload.starts_at and payload.ends_at and payload.ends_at <= payload.starts_at:
         raise ValidationError("Campaign end must be after its start")
+    if payload.application_deadline:
+        if payload.starts_at and _as_utc(payload.application_deadline) > _as_utc(payload.starts_at):
+            raise ValidationError("Application deadline must be before the campaign start")
     campaign = BrandCampaign(
         id=new_id(),
         brand_account_id=account.id,
@@ -914,7 +1077,16 @@ def create_campaign(
         placements=list(dict.fromkeys(payload.placements)),
         target_city=payload.target_city.strip(),
         target_category=payload.target_category.strip(),
+        target_service_areas=list(dict.fromkeys(payload.target_service_areas)),
         target_interests=[item.strip() for item in payload.target_interests],
+        target_state=payload.target_state.strip(),
+        target_country=payload.target_country.strip() or "India",
+        target_languages=[item.strip() for item in payload.target_languages],
+        target_age_groups=[item.strip() for item in payload.target_age_groups],
+        deliverables=[item.strip() for item in payload.deliverables],
+        compensation_type=payload.compensation_type,
+        application_deadline=payload.application_deadline,
+        terms_and_conditions=payload.terms_and_conditions.strip(),
         creator_required=payload.creator_required,
         budget_paise=payload.budget_paise,
         creator_budget_paise=payload.creator_budget_paise,
@@ -966,6 +1138,14 @@ def update_campaign(
         raise NotFound("Brand account not found")
     if account.verification_status != "verified":
         raise Forbidden("Brand verification is required to edit campaigns")
+    brand_categories = _brand_allowed_categories(account)
+    if payload.target_category and brand_categories and not _category_matches(
+        payload.target_category, brand_categories
+    ):
+        raise ValidationError(
+            "Campaign category must match the verified Brand/Store category",
+            {"allowed_categories": brand_categories},
+        )
     seller_id = account.seller_id
     if payload.product_id:
         product = db.get(Product, payload.product_id)
@@ -979,10 +1159,14 @@ def update_campaign(
             raise NotFound("Store not found")
     if payload.starts_at and payload.ends_at and payload.ends_at <= payload.starts_at:
         raise ValidationError("Campaign end must be after its start")
+    if payload.application_deadline and payload.starts_at:
+        if _as_utc(payload.application_deadline) > _as_utc(payload.starts_at):
+            raise ValidationError("Application deadline must be before the campaign start")
     for field in (
         "title", "brief", "objective", "target_city", "target_category",
-        "creator_required", "budget_paise", "creator_budget_paise",
-        "affiliate_budget_paise", "starts_at", "ends_at",
+        "target_state", "target_country", "creator_required", "budget_paise",
+        "creator_budget_paise", "affiliate_budget_paise", "starts_at", "ends_at",
+        "compensation_type", "application_deadline", "terms_and_conditions",
     ):
         value = getattr(payload, field)
         setattr(campaign, field, value.strip() if isinstance(value, str) else value)
@@ -990,6 +1174,10 @@ def update_campaign(
     campaign.website_id = payload.website_id
     campaign.placements = list(dict.fromkeys(payload.placements))
     campaign.target_interests = [item.strip() for item in payload.target_interests]
+    campaign.target_service_areas = list(dict.fromkeys(payload.target_service_areas))
+    campaign.target_languages = [item.strip() for item in payload.target_languages]
+    campaign.target_age_groups = [item.strip() for item in payload.target_age_groups]
+    campaign.deliverables = [item.strip() for item in payload.deliverables]
     campaign.status = "pending_review"
     campaign.review_note = ""
     campaign.reviewed_by = None
@@ -1097,7 +1285,7 @@ def open_campaigns(
     location: str | None = Query(default=None, max_length=100),
     category: str | None = Query(default=None, max_length=120),
 ):
-    _creator_profile(db, user)
+    profile = _creator_profile(db, user)
     now = utcnow()
     query = (
         db.query(BrandCampaign)
@@ -1118,13 +1306,33 @@ def open_campaigns(
     if location:
         query = query.filter(or_(BrandCampaign.target_city == "", BrandCampaign.target_city.ilike(location.strip())))
     rows = query.order_by(BrandCampaign.created_at.desc()).all()
-    if category:
-        rows = [
-            row for row in rows
-            if not row.target_category or row.target_category.lower() in category.lower()
-            or category.lower() in row.target_category.lower()
-        ]
-    return [_campaign_data(db, row) for row in rows]
+    eligible = []
+    creator_categories = [profile.category] + (profile.secondary_categories or [])
+    for row in rows:
+        brand = db.get(BrandAccount, row.brand_account_id) if row.brand_account_id else None
+        if not brand:
+            continue
+        brand_categories = _brand_allowed_categories(brand)
+        if brand_categories and not any(
+            _category_matches(category_value, brand_categories)
+            for category_value in creator_categories
+        ):
+            continue
+        if category:
+            if row.target_category and not _category_matches(row.target_category, [category.strip()] + creator_categories):
+                continue
+        if row.target_category and not _category_matches(row.target_category, creator_categories):
+            continue
+        if row.target_service_areas and not _location_matches(profile.location, row.target_service_areas):
+            continue
+        brand_locations = _brand_allowed_locations(brand)
+        if not row.target_service_areas and not row.target_city and brand_locations:
+            if not _location_matches(profile.location, brand_locations):
+                continue
+        if row.target_city and not _location_matches(profile.location, [row.target_city]):
+            continue
+        eligible.append(row)
+    return [_campaign_data(db, row) for row in eligible]
 
 
 @router.post("/creator/campaigns/{campaign_id}/apply", status_code=201)
@@ -1144,6 +1352,10 @@ def apply_to_campaign(
         raise NotFound("Campaign not found")
     if campaign.starts_at and _as_utc(campaign.starts_at) > now or campaign.ends_at and _as_utc(campaign.ends_at) < now:
         raise ValidationError("This campaign is not accepting applications")
+    if campaign.application_deadline and _as_utc(campaign.application_deadline) < now:
+        raise ValidationError("The application deadline has passed")
+    if not _creator_matches_campaign(profile, brand, campaign):
+        raise Forbidden("This campaign is outside your eligible category or location")
     seller = db.get(Seller, campaign.seller_id)
     if seller and seller.user_id == user.id:
         raise Forbidden("You cannot apply to your own business campaign")
@@ -1193,6 +1405,8 @@ def invite_creator(
         raise NotFound("Creator not found")
     if creator.user_id == user.id:
         raise Forbidden("You cannot invite your own creator profile")
+    if not _creator_matches_campaign(creator, account, campaign):
+        raise Forbidden("This creator is outside the campaign category or target locations")
     existing = db.query(Collaboration).filter(
         Collaboration.campaign_id == campaign.id, Collaboration.creator_id == creator.id
     ).first()
@@ -1626,6 +1840,129 @@ def unpublish_promotion(
     audit.record(db, user, "promotion.unpublished", "approved_promotion", promotion.id)
     db.commit()
     return {"message": "Promotion unpublished"}
+
+
+@router.get("/public/brands")
+def public_brands(
+    db: Session = Depends(get_db),
+    category: str | None = Query(default=None, max_length=120),
+    location: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    query = db.query(BrandAccount).filter(
+        BrandAccount.status == "active",
+        BrandAccount.verification_status == "verified",
+    )
+    if category:
+        query = query.filter(BrandAccount.category.ilike(f"%{category.strip()}%"))
+    if location:
+        query = query.filter(or_(
+            BrandAccount.city.ilike(f"%{location.strip()}%"),
+            BrandAccount.state.ilike(f"%{location.strip()}%"),
+        ))
+    rows = query.order_by(BrandAccount.updated_at.desc()).limit(limit).all()
+    return [
+        {
+            "id": row.id,
+            "name": row.name,
+            "slug": row.slug,
+            "category": row.category,
+            "secondary_categories": row.secondary_categories or [],
+            "city": row.city,
+            "state": row.state,
+            "country": row.country,
+            "description": row.description,
+            "website_url": row.website_url,
+            "logo_path": row.logo_path,
+            "seller_id": row.seller_id,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/public/brands/{brand_slug}")
+def public_brand_page(brand_slug: str, db: Session = Depends(get_db)):
+    brand = db.query(BrandAccount).filter(
+        BrandAccount.slug == brand_slug,
+        BrandAccount.status == "active",
+        BrandAccount.verification_status == "verified",
+    ).first()
+    if not brand:
+        raise NotFound("Brand page not found")
+    seller = db.get(Seller, brand.seller_id) if brand.seller_id else None
+    products = []
+    if seller:
+        products = db.query(Product).filter(
+            Product.seller_id == seller.id,
+            Product.status == "active",
+        ).order_by(Product.created_at.desc()).limit(30).all()
+    now = utcnow()
+    campaigns = db.query(BrandCampaign).filter(
+        BrandCampaign.brand_account_id == brand.id,
+        BrandCampaign.status == "active",
+        or_(BrandCampaign.starts_at.is_(None), BrandCampaign.starts_at <= now),
+        or_(BrandCampaign.ends_at.is_(None), BrandCampaign.ends_at >= now),
+    ).order_by(BrandCampaign.created_at.desc()).limit(30).all()
+    approved_posts = db.query(CreatorPost).filter(
+        CreatorPost.brand_id == brand.id,
+        CreatorPost.status == "approved",
+        CreatorPost.visibility == "public",
+        or_(CreatorPost.expires_at.is_(None), CreatorPost.expires_at > now),
+    ).order_by(CreatorPost.created_at.desc()).limit(30).all()
+    return {
+        "id": brand.id,
+        "name": brand.name,
+        "slug": brand.slug,
+        "seller_id": brand.seller_id,
+        "category": brand.category,
+        "secondary_categories": brand.secondary_categories or [],
+        "description": brand.description,
+        "city": brand.city,
+        "state": brand.state,
+        "country": brand.country,
+        "website_url": brand.website_url,
+        "logo_path": brand.logo_path,
+        "service_areas": brand.service_areas or [],
+        "products": [
+            {
+                "id": product.id,
+                "name": product.name,
+                "slug": product.slug,
+                "price_paise": product.price_paise,
+                "category_id": product.category_id,
+                "city": product.city,
+            }
+            for product in products
+        ],
+        "campaigns": [
+            {
+                "id": campaign.id,
+                "title": campaign.title,
+                "brief": campaign.brief,
+                "target_city": campaign.target_city,
+                "target_service_areas": campaign.target_service_areas or [],
+                "target_category": campaign.target_category,
+                "compensation_type": campaign.compensation_type,
+                "application_deadline": campaign.application_deadline,
+                "status": campaign.status,
+            }
+            for campaign in campaigns
+        ],
+        "approved_reels": [
+            {
+                "id": post.id,
+                "creator_id": post.creator_id,
+                "campaign_id": post.campaign_id,
+                "product_id": post.product_id,
+                "media_url": post.media_url,
+                "caption": post.caption,
+                "hashtags": post.hashtags or [],
+                "created_at": post.created_at,
+            }
+            for post in approved_posts
+            if post.content_type == "reel"
+        ],
+    }
 
 
 @router.get("/public/promotions", response_model=list[SponsoredCampaignOut])

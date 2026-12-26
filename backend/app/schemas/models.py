@@ -76,6 +76,12 @@ def _validate_app_webhook_config(config: dict) -> None:
     if not isinstance(target, str):
         raise ValueError("webhook_url must be a string")
     parse_webhook_url(target)
+    secret = config.get("webhook_secret")
+    if not isinstance(secret, str) or len(secret.strip()) < 16:
+        raise ValueError("webhook_secret is required and must contain at least 16 characters")
+    secret = secret.strip()
+    if len(set(secret)) < 8 or not re.search(r"[A-Za-z]", secret) or not re.search(r"[0-9]", secret):
+        raise ValueError("webhook_secret has insufficient entropy")
 
 
 class RegisterIn(BaseModel):
@@ -799,6 +805,7 @@ class CreatorProfileIn(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=32, pattern=r"^[a-zA-Z0-9._-]+$")
     bio: str = Field(default="", max_length=3000)
     category: str = Field(min_length=2, max_length=120)
+    secondary_categories: list[str] = Field(default_factory=list, max_length=20)
     location: str = Field(default="", max_length=100)
     state: str = Field(default="", max_length=100)
     country: str = Field(default="India", max_length=100)
@@ -863,6 +870,11 @@ class CreatorPostIn(BaseModel):
     media_url: str = Field(default="", max_length=600)
     caption: str = Field(default="", max_length=3000)
     visibility: Literal["public", "followers", "private"] = "public"
+    brand_id: str | None = None
+    seller_id: str | None = None
+    product_id: str | None = None
+    campaign_id: str | None = None
+    hashtags: list[str] = Field(default_factory=list, max_length=30)
 
     @field_validator("media_url")
     @classmethod
@@ -908,6 +920,8 @@ class BrandAccountCreateIn(BaseModel):
     country: str = Field(default="India", max_length=100)
     phone: str = Field(default="", max_length=20)
     category: str = Field(default="", max_length=120)
+    secondary_categories: list[str] = Field(default_factory=list, max_length=20)
+    service_areas: list[str] = Field(default_factory=list, max_length=100)
     logo_path: str = Field(default="", max_length=300)
     onboarding_completed: bool = False
     registration_reference: str = Field(default="", max_length=120)
@@ -965,12 +979,41 @@ class BrandAccountOut(BaseModel):
     country: str = "India"
     phone: str = ""
     category: str = ""
+    secondary_categories: list[str] = Field(default_factory=list)
+    service_areas: list[str] = Field(default_factory=list)
     logo_path: str = ""
     onboarding_completed: bool = False
     seller_id: str | None
     verification_status: str
     verification_note: str
     membership_role: str
+
+
+class BrandAccountUpdateIn(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    business_type: Literal["brand", "manufacturer", "distributor", "retailer", "agency", "other"] = "brand"
+    description: str = Field(default="", max_length=5000)
+    website_url: str = Field(default="", max_length=500)
+    city: str = Field(default="", max_length=100)
+    state: str = Field(default="", max_length=100)
+    country: str = Field(default="India", max_length=100)
+    phone: str = Field(default="", max_length=20)
+    category: str = Field(default="", max_length=120)
+    secondary_categories: list[str] = Field(default_factory=list, max_length=20)
+    service_areas: list[str] = Field(default_factory=list, max_length=100)
+    logo_path: str = Field(default="", max_length=300)
+    onboarding_completed: bool = False
+
+    @field_validator("website_url")
+    @classmethod
+    def valid_brand_website(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Brand website must be a public HTTPS URL")
+        return value
 
 
 class BrandAccountReviewIn(BaseModel):
@@ -1013,12 +1056,16 @@ class BrandCampaignIn(BaseModel):
     )
     target_city: str = Field(default="", max_length=100)
     target_category: str = Field(default="", max_length=120)
+    target_service_areas: list[str] = Field(default_factory=list, max_length=100)
     target_interests: list[str] = Field(default_factory=list, max_length=20)
     target_state: str = Field(default="", max_length=100)
     target_country: str = Field(default="India", max_length=100)
     target_languages: list[str] = Field(default_factory=list, max_length=20)
     target_age_groups: list[str] = Field(default_factory=list, max_length=20)
     deliverables: list[str] = Field(default_factory=list, max_length=30)
+    compensation_type: Literal["paid", "barter", "affiliate"] = "paid"
+    application_deadline: datetime | None = None
+    terms_and_conditions: str = Field(default="", max_length=5000)
     creator_required: bool = False
     budget_paise: int = Field(default=0, ge=0, le=100_000_000_000)
     creator_budget_paise: int = Field(default=0, ge=0, le=100_000_000_000)
@@ -1955,7 +2002,7 @@ class DeveloperTestStoreLogOut(ORMModel):
 
 
 class AppReviewIn(BaseModel):
-    action: Literal["approve", "reject", "suspend"]
+    action: Literal["approve", "reject", "request_changes", "suspend"]
     reason: str = Field(default="", max_length=2000)
 
 

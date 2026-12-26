@@ -65,14 +65,14 @@ Canonical `User`, `Seller`, `Product`, `Enquiry`, `Quotation` and `Order` record
 - ORM now declares the Brand/Creator fields that migrations already create; enquiry status matches the actual 20-character canonical status width (`converted_externally` is 20 characters).
 - Redundant non-unique lookup indexes that duplicated unique constraints were removed by forward revision `crm003`; the constraints themselves remain.
 - Fresh disposable SQLite `upgrade head` and `alembic check` pass. Downgrade/re-upgrade from `crm003` passed and a canonical `converted_externally` enquiry remained present.
-- PostgreSQL and representative pre-existing production/staging data were not available and remain unverified.
+- PostgreSQL 16 fresh upgrade and `alembic check` pass on a disposable database. Custom-format dump/restore and merge-head downgrade/re-upgrade preserve canonical sample data. Representative pre-existing production/staging snapshots and production media backup remain unverified.
 
 ### Brand, Creator, sponsored ads, Admin and App Marketplace
 
 - Brand and Creator use separate workspaces backed by canonical MinuteWay/MWOrigin user/business/product relationships. Campaigns, collaboration, creator profile/social/moderation and deliverable revision foundations are implemented, but the complete requested product lifecycle is not.
 - Native sponsored ads have campaign/creative/placement/budget/event/conversion structures and advertiser/admin interfaces. Billing/reconciliation, fraud resistance, qualified-lead guarantees, broad placements and verified revenue attribution remain incomplete. Sponsored labels and ad ranking must not silently alter organic relevance.
 - Admin verification/moderation, trust, audit, users/customer CRM, apps and ad controls exist. Route-by-route PII audit coverage and retention/deletion are not complete.
-- App developer marketplace and installation foundations exist. The separate remote `issue-4-app-ecosystem-phase-0-1` branch contains additional developer test-store work not merged into `main`; see Section E.
+- App developer marketplace and installation foundations exist. Developer/test-store isolation, app review and request-changes workflows, OAuth scope containment, seller install/update/uninstall and replay metadata are implemented and locally tested. Browser journeys and live provider verification remain pending.
 - Relevant reports: [feature gap matrix](docs/FEATURE_GAP_MATRIX.md), [sponsored ads audit](docs/MINUTEWAY_SPONSORED_ADS_CURRENT_AUDIT.md), [security/privacy audit](docs/SECURITY_PRIVACY_AUDIT.md).
 
 ### Integrations, analytics and AdSense
@@ -84,7 +84,7 @@ Canonical `User`, `Seller`, `Product`, `Enquiry`, `Quotation` and `Order` record
 
 ### Verification performed for this handover
 
-- Backend: full suite passed (95 tests; one Starlette/httpx deprecation warning).
+- Backend: full suite passed (104 tests collected/exercised; one Starlette/httpx `TestClient` deprecation warning).
 - Frontend: 10 tests passed in four files.
 - Frontend TypeScript and production Vite build passed; Vite reports a 780.70 kB minified JavaScript chunk over its 500 kB advisory.
 - Fresh disposable SQLite migration to `crm003`: passed.
@@ -122,7 +122,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **SEC-01 — Correct trust/payment evidence provenance**
 
-- **Status/root cause:** unresolved. Seller-entered/manual order updates and supplier callbacks can be confused with independently verified payment/order evidence in trust summaries or event labels.
+- **Status/root cause:** locally resolved. Seller-entered/manual updates and supplier callbacks no longer emit provider-captured labels. Seller records use seller-reported pending evidence; supplier callbacks use supplier-reported pending evidence.
 - **Start:** inspect `backend/app/api/v1/seller_commerce.py`, `backend/app/services/trust_engine.py`, `backend/app/api/v1/seller_trust.py`, public order schemas/tracking and ad conversion reporting.
 - **Next action:** trace the seller “paid” and delivery transitions into order/trust records; preserve historical append-only records; distinguish manual seller-reported, supplier-reported, buyer handover verified and payment-provider verified states.
 - **Dependencies:** product decision on evidence vocabulary; no provider credential is needed for the local semantic fix.
@@ -132,7 +132,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **SEC-02 — Complete deployment boundaries for outbound requests and limiter**
 
-- **Status/root cause:** app defenses are locally tested; deployment egress, proxy chain and shared Redis are not configured. `deploy/docker-compose.prod.yml` lacks Redis/worker and trusted-proxy settings.
+- **Status/root cause:** app defenses and isolated Compose topology are locally tested. DB/Redis are on an internal network, Redis/worker/readiness are wired, and production startup requires trusted proxy CIDRs. Hosted Caddy/Nginx hops and external firewall egress remain deployment-owner verification.
 - **Start:** `backend/app/core/rate_limit.py`, `backend/app/services/safe_webhooks.py`, `deploy/docker-compose.prod.yml`, `frontend/nginx.conf`, `deploy/Caddyfile`.
 - **Next action:** document the actual hop/network topology and set only verified trusted proxy CIDRs; add a Redis service with health checks in production Compose; enforce egress policy at the platform/firewall. Do not guess proxy subnets.
 - **Dependencies:** deployment owner/network approval; no production access is authorized.
@@ -150,7 +150,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **DB-01 — Validate supported PostgreSQL and historical upgrade paths**
 
-- **Status/root cause:** SQLite `crm003` head is clean; there was no safe disposable PostgreSQL DB or representative old snapshot.
+- **Status/root cause:** SQLite and disposable PostgreSQL 16 head `667daf571701` are clean. A PostgreSQL fresh upgrade, custom-format dump/restore and merge-head downgrade/re-upgrade pass; representative old snapshots and production media remain unverified.
 - **Start:** `backend/alembic/versions/`, `backend/alembic.ini`, `docs/DATABASE_INTEGRITY_AUDIT.md`.
 - **Next action:** provision an isolated disposable PostgreSQL database (no production credentials/data), apply `alembic upgrade head`, run `alembic check`, and exercise the CRM/ads/enquiry writes. Verify a supported prior revision snapshot if available.
 - **Dependencies:** isolated Postgres service/version matching deployment; not production credentials.
@@ -226,7 +226,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **OPS-01 — Make production work durable and recoverable**
 
-- **Status/root cause:** `backend/app/workers/runner.py` uses destructive `BLPOP`; a process crash after pop can lose a job. Production Compose does not run Redis or worker. `/health` is static liveness only. No verified backup/restore rehearsal exists.
+- **Status/root cause:** locally resolved for queue mechanics; staging evidence pending. Redis jobs now use pending/processing/dead-letter state, bounded retries and crash recovery. Production Compose defines Redis and worker services. `/health` remains static liveness; dependency-aware readiness, Redis/PostgreSQL crash rehearsal and backup/restore remain pending.
 - **Start:** `backend/app/services/queue.py`, `backend/app/workers/runner.py`, `backend/app/main.py`, `deploy/docker-compose.prod.yml`, `backend/Dockerfile`.
 - **Next action:** adopt an acknowledged/recoverable queue with bounded retries/dead-letter visibility; wire Redis and worker with health checks; retain `/health` as liveness and add dependency-aware readiness; add safe backup/restore scripts/docs and rehearse only against disposable data.
 - **Dependencies:** choose RPO/RTO, encryption/retention, network/proxy topology and operational owner before a live deployment.
@@ -234,7 +234,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **OPS-02 — Production startup/configuration fail-closed policy**
 
-- **Status/root cause:** production Compose requests required secrets/secure cookies, but there is no complete application startup validation for every strong secret, proxy, Redis or origin assumption.
+- **Status/root cause:** locally implemented. Production startup now validates required Redis, secure cookies, external-order signatures, PostgreSQL runtime, HTTPS public URL and CORS; `/health` and `/ready` are separated. Staging dependency and proxy evidence remains pending.
 - **Start:** `backend/app/core/config.py`, `backend/app/main.py`, `deploy/docker-compose.prod.yml`, `deploy/README.md`.
 - **Next action:** define and validate production-only required settings and trusted network topology; remove ambiguous unsafe deployment paths only after testing.
 - **Dependencies:** deployment owner and approved secret manager values (names only in docs).

@@ -12,6 +12,10 @@ export default function BrandOnboarding() {
   const [form, setForm] = useState({
     name: '', business_type: 'brand', category: '', city: '', state: '', country: 'India',
     phone: '', website_url: '', description: '', registration_reference: '',
+    secondary_categories: [] as string[],
+    service_areas: [] as string[],
+    logo_path: '',
+    onboarding_completed: true,
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,6 +33,10 @@ export default function BrandOnboarding() {
       website_url: existing.website_url,
       description: existing.description,
       registration_reference: '',
+      secondary_categories: existing.secondary_categories ?? [],
+      service_areas: existing.service_areas ?? (existing.city ? [existing.city] : []),
+      logo_path: existing.logo_path ?? '',
+      onboarding_completed: true,
     })
   }, [existing?.id])
 
@@ -63,6 +71,8 @@ export default function BrandOnboarding() {
             <label className="field">State<input value={form.state} onChange={(event) => setForm({ ...form, state: event.target.value })} /></label>
             <label className="field">Country<input value={form.country} onChange={(event) => setForm({ ...form, country: event.target.value })} /></label>
             <label className="field">Website<input type="url" value={form.website_url} onChange={(event) => setForm({ ...form, website_url: event.target.value })} /></label>
+            <label className="field">Secondary categories<input value={form.secondary_categories.join(', ')} onChange={(event) => setForm({ ...form, secondary_categories: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) })} /><span className="hint">Comma-separated; changes still require verification.</span></label>
+            <label className="field">Configured service areas<input value={form.service_areas.join(', ')} onChange={(event) => setForm({ ...form, service_areas: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) })} /></label>
           </div>
           <label className="field">Business description<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
           <label className="field">Verification reference<input required value={form.registration_reference} onChange={(event) => setForm({ ...form, registration_reference: event.target.value })} /><span className="hint">Used by admin verification; no documents are falsely marked verified.</span></label>

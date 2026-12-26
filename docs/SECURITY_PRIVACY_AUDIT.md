@@ -58,3 +58,46 @@ Verification documents now use seller-scoped local paths, are blocked by the pub
 - Manual payment status cannot create provider-verified evidence; public tracking states the actual evidence source.
 - Proxy spoofing and shared limiter tests; secrets do not appear in API responses, logs, or error bodies.
 - Documented consent, access, export, retention, deletion and incident-response procedures.
+
+## 2026-12-26 integration verification update
+
+The dedicated review of PR #3 found no high-confidence vulnerabilities in the reviewed
+changes. The following verification was executed locally with the project
+`backend/.venv` interpreter:
+
+- 60 targeted security, authentication, authorization, tenant-isolation,
+  collaboration, external-order, migration and readiness tests passed.
+- 29 additional creator-social, Seller-discovery, admin-customer, integration and
+  marketplace-trust tests passed.
+- Complete backend suite: 129 tests passed.
+- Complete frontend suite: 10 tests passed.
+- Frontend TypeScript and production build passed.
+- PostgreSQL 16 migration upgrade, downgrade `-1`, and reupgrade passed in a
+  disposable local database.
+- Migration and restore evidence is `reelio010`; no production database was accessed.
+
+### Test environment diagnosis
+
+A prior targeted pytest invocation exited with no reproducible collection failure
+in the project environment. In the current worktree, pytest collection succeeds and
+the project `.venv` reports no broken requirements. A later parallel-test attempt
+failed because both pytest processes used the fixed
+`backend/test_minuteway.db` path and disrupted each other's schema. Test fixtures now
+use a process-specific SQLite database path. This is a test-isolation correction,
+not a relaxation of any security control.
+
+### Authorization review
+
+The review covered Brand membership roles, Creator profile access, Seller ownership,
+admin-only moderation and verification, private verification documents, OAuth state
+and CSRF middleware, external-order signatures, webhook/rate-limit code and test
+coverage. No confirmed integration-caused vulnerability was found in these paths.
+
+### Unresolved limitations
+
+- No live penetration test was performed.
+- No live PostgreSQL, Render, DNS, backup, Redis, S3, Meta or webhook service was
+  accessed.
+- Browser end-to-end journeys remain not run.
+- Production proxy topology, TLS, database network controls and persistent media
+  access remain unverified.

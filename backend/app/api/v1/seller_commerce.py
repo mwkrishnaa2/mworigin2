@@ -274,10 +274,14 @@ def update_order(
     if data.get("payment_status") in ("paid", "refunded"):
         record_order_status(
             db, order,
-            "payment.captured" if data["payment_status"] == "paid" else "payment.refunded",
-            "verified",
-            f"Payment marked {data['payment_status']} by the seller.",
-            {"payment_status": data["payment_status"]},
+            "payment.seller_reported" if data["payment_status"] == "paid" else "payment.seller_refund_reported",
+            "pending",
+            f"Seller reported payment status {data['payment_status']}; independent capture not verified.",
+            {
+                "payment_status": data["payment_status"],
+                "source": "seller",
+                "provider_verified": False,
+            },
             user.id,
         )
 

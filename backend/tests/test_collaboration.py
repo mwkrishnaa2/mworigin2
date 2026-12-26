@@ -1,5 +1,11 @@
+from datetime import datetime, timedelta, timezone
+
 from tests.conftest import auth_headers, create_product, make_admin, register
 from app.models import (
+    BrandAccount,
+    BrandCampaign,
+    BrandMembership,
+    Collaboration,
     CreatorMetricSnapshot,
     CreatorPost,
     CreatorProfile,
@@ -591,3 +597,163 @@ def test_collaboration_completion_requires_final_approved_deliverable(client, db
     )
     assert creator_notice.status_code == 200
     assert any(item["type"] == "collaboration.completed" for item in creator_notice.json())
+
+
+def test_brand_account_update_requires_owner_permission_and_persists_reelio_fields(client, db):
+    seller = register(
+        client,
+        role="seller",
+        business_name="Reelio Update Store",
+        seller_type="retailer",
+        city="Pune",
+    )
+    db.query(Seller).filter(Seller.user_id == seller["id"]).update({"verification_status": "verified"})
+    db.commit()
+    owner_headers = auth_headers(seller["id"], "seller")
+    linked = client.post("/api/v1/brand/accounts/link-seller", headers=owner_headers)
+    assert linked.status_code == 200, linked.text
+    account_id = linked.json()["id"]
+
+    creator = register(client, name="Unauthorized Brand Editor")
+    unauthorized = client.patch(
+        f"/api/v1/brand/accounts/{account_id}",
+        headers=auth_headers(creator["id"]),
+        json={
+            "name": "Unauthorized",
+            "business_type": "brand",
+            "category": "food",
+            "secondary_categories": ["delivery"],
+            "service_areas": ["Pune"],
+        },
+    )
+    assert unauthorized.status_code == 404
+
+    updated = client.patch(
+        f"/api/v1/brand/accounts/{account_id}",
+        headers=owner_headers,
+        json={
+            "name": "Reelio Update Brand",
+            "business_type": "retailer",
+            "description": "Updated Brand description",
+            "website_url": "https://example.com/brand",
+            "city": "Pune",
+            "state": "Maharashtra",
+            "country": "India",
+            "phone": "9876543210",
+            "category": "retail_shop",
+            "secondary_categories": [],
+            "service_areas": ["Pune", "Mumbai"],
+            "logo_path": "",
+            "onboarding_completed": True,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["name"] == "Reelio Update Brand"
+    assert updated.json()["service_areas"] == ["Pune", "Mumbai"]
+
+
+def test_campaign_application_deadline_and_target_fields_are_validated(client, db):
+    seller = register(
+        client,
+        role="seller",
+        business_name="Campaign Field Store",
+        seller_type="manufacturer",
+        city="Pune",
+    )
+    db.query(Seller).filter(Seller.user_id == seller["id"]).update({"verification_status": "verified"})
+    db.commit()
+    headers = auth_headers(seller["id"], "seller")
+    linked = client.post("/api/v1/brand/accounts/link-seller", headers=headers)
+    assert linked.status_code == 200
+    starts = datetime.now(timezone.utc) + timedelta(days=30)
+    deadline = starts + timedelta(days=1)
+    invalid = client.post(
+        "/api/v1/brand/campaigns",
+        headers=headers,
+        json={
+            "title": "Deadline validation campaign",
+            "brief": "A valid campaign brief for deadline validation.",
+            "target_city": "Pune",
+            "target_category": "manufacturer",
+            "target_service_areas": ["Pune"],
+            "compensation_type": "paid",
+            "application_deadline": deadline.isoformat(),
+            "starts_at": starts.isoformat(),
+            "creator_required": True,
+        },
+    )
+    assert invalid.status_code == 422
+
+
+def test_creator_post_links_verified_brand_product_and_active_campaign(client, db):
+    seller = register(
+        client,
+        role="seller",
+        business_name="Canonical Reel Store",
+        seller_type="manufacturer",
+        city="Pune",
+    )
+    db.query(Seller).filter(Seller.user_id == seller["id"]).update({"verification_status": "verified"})
+    db.commit()
+    brand_headers = auth_headers(seller["id"], "seller")
+    linked = client.post("/api/v1/brand/accounts/link-seller", headers=brand_headers)
+    assert linked.status_code == 200
+    brand = db.query(BrandAccount).filter(BrandAccount.owner_user_id == seller["id"]).one()
+    product = create_product(client, brand_headers, name="Canonical Reel Product")
+
+    creator = register(client, name="Canonical Reel Creator")
+    creator_headers = auth_headers(creator["id"])
+    profile = client.put(
+        "/api/v1/creator/profile",
+        headers=creator_headers,
+        json={
+            "display_name": "Canonical Reel Creator",
+            "category": "technology",
+            "secondary_categories": ["product-review"],
+            "location": "Pune",
+            "platforms": [],
+        },
+    )
+    assert profile.status_code == 200, profile.text
+    creator_profile = db.query(CreatorProfile).filter(CreatorProfile.user_id == creator["id"]).one()
+
+    campaign = BrandCampaign(
+        id="canonical-reel-campaign",
+        brand_account_id=brand.id,
+        seller_id=brand.seller_id,
+        product_id=product["id"],
+        title="Canonical Reel Campaign",
+        brief="Create an approved canonical Reel.",
+        status="active",
+        target_category="technology",
+    )
+    db.add(campaign)
+    db.flush()
+    db.add(Collaboration(
+        id="canonical-reel-collaboration",
+        campaign_id=campaign.id,
+        creator_id=creator_profile.id,
+        request_type="invitation",
+        status="active",
+    ))
+    db.commit()
+
+    submitted = client.post(
+        "/api/v1/creator/posts",
+        headers=creator_headers,
+        json={
+            "content_type": "reel",
+            "media_url": "https://example.com/canonical-reel.mp4",
+            "caption": "Canonical campaign reel",
+            "visibility": "public",
+            "brand_id": brand.id,
+            "product_id": product["id"],
+            "campaign_id": campaign.id,
+            "hashtags": ["MinuteWay", "Reelio"],
+        },
+    )
+    assert submitted.status_code == 201, submitted.text
+    assert submitted.json()["brand_id"] == brand.id
+    assert submitted.json()["product_id"] == product["id"]
+    assert submitted.json()["campaign_id"] == campaign.id
+    assert submitted.json()["hashtags"] == ["minuteway", "reelio"]

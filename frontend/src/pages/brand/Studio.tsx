@@ -504,7 +504,11 @@ const initialWizard = {
   endsAt: '',
   city: '',
   category: '',
+  serviceAreas: '',
   interests: '',
+  compensationType: 'paid',
+  applicationDeadline: '',
+  termsAndConditions: '',
   placements: ['discover', 'creator_content'],
   format: 'single_image',
   destination: '',
@@ -549,7 +553,11 @@ export function CampaignWizard() {
       endsAt: campaign.ends_at ? campaign.ends_at.slice(0, 16) : '',
       city: campaign.target_city,
       category: campaign.target_category,
+      serviceAreas: (campaign.target_service_areas ?? []).join(', '),
       interests: (campaign.target_interests ?? []).join(', '),
+      compensationType: campaign.compensation_type ?? 'paid',
+      applicationDeadline: campaign.application_deadline ? campaign.application_deadline.slice(0, 16) : '',
+      termsAndConditions: campaign.terms_and_conditions ?? '',
       placements: campaign.placements,
     })
     setLoadedEdit(true)
@@ -583,6 +591,7 @@ export function CampaignWizard() {
   function validate() {
     if (step === 1 && (form.title.trim().length < 3 || form.brief.trim().length < 10)) return 'Enter a campaign name and a brief of at least 10 characters.'
     if (step === 2 && form.startsAt && form.endsAt && new Date(form.endsAt) <= new Date(form.startsAt)) return 'Campaign end must be after its start.'
+    if (step === 2 && form.startsAt && form.applicationDeadline && new Date(form.applicationDeadline) > new Date(form.startsAt)) return 'Application deadline must be before the campaign start.'
     if (step === 4 && form.placements.length === 0) return 'Select at least one placement.'
     if (step === 5 && !form.primaryText.trim() && !form.headline.trim()) return 'Add primary text or a headline for the ad creative.'
     if (step === 6 && !form.destination.trim()) return 'Enter a destination URL or leave a clear Marketplace destination state.'
@@ -615,7 +624,11 @@ export function CampaignWizard() {
         creator_required: true,
         target_city: form.city,
         target_category: form.category,
+        target_service_areas: form.serviceAreas.split(',').map((item) => item.trim()).filter(Boolean),
         target_interests: form.interests.split(',').map((item) => item.trim()).filter(Boolean),
+        compensation_type: form.compensationType,
+        application_deadline: form.applicationDeadline ? new Date(form.applicationDeadline).toISOString() : null,
+        terms_and_conditions: form.termsAndConditions,
         budget_paise: Math.round(Number(form.budget || 0) * 100),
         creator_budget_paise: Math.round(Number(form.creatorBudget || 0) * 100),
         affiliate_budget_paise: Math.round(Number(form.affiliateBudget || 0) * 100),
@@ -690,8 +703,11 @@ export function CampaignWizard() {
                 <label className="field">Affiliate commission (₹)<input type="number" min="0" step="0.01" value={form.affiliateBudget} onChange={(event) => update('affiliateBudget', event.target.value)} /></label>
                 <label className="field">Start date and time<input type="datetime-local" value={form.startsAt} onChange={(event) => update('startsAt', event.target.value)} /></label>
                 <label className="field">End date and time<input type="datetime-local" value={form.endsAt} onChange={(event) => update('endsAt', event.target.value)} /></label>
+                <label className="field">Application deadline<input type="datetime-local" value={form.applicationDeadline} onChange={(event) => update('applicationDeadline', event.target.value)} /></label>
+                <label className="field">Creator compensation type<select value={form.compensationType} onChange={(event) => update('compensationType', event.target.value)}><option value="paid">Paid</option><option value="barter">Barter</option><option value="affiliate">Affiliate</option></select></label>
               </div>
               <div className="alert alert-info">Mworigin does not collect advertising spend or creator payouts in this implementation.</div>
+              <label className="field">Terms and conditions<textarea value={form.termsAndConditions} onChange={(event) => update('termsAndConditions', event.target.value)} maxLength={5000} /></label>
             </div>
           ) : null}
           {step === 3 ? (
@@ -702,6 +718,7 @@ export function CampaignWizard() {
                 <label className="field">Target category<input value={form.category} onChange={(event) => update('category', event.target.value)} placeholder="All categories" /></label>
               </div>
               <label className="field">Audience interests<input value={form.interests} onChange={(event) => update('interests', event.target.value)} placeholder="Toys, family activities, handicrafts" /><span className="hint">Comma-separated; currently saved as campaign targeting metadata.</span></label>
+              <label className="field">Target service areas<input value={form.serviceAreas} onChange={(event) => update('serviceAreas', event.target.value)} placeholder="Pune, Mumbai" /><span className="hint">Comma-separated locations where applications are eligible.</span></label>
               <div className="alert alert-warning">Age, detailed demographics and custom retargeting audiences are not supported by the current backend API.</div>
             </div>
           ) : null}

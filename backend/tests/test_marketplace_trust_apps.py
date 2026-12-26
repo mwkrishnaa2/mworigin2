@@ -1,5 +1,5 @@
 from app.core.config import settings
-from app.models import DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
+from app.models import AppEvent, AppInstallation, DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
 from tests.conftest import auth_headers, create_product, make_admin, register
 from tests.test_commerce import csrf_headers, order_payload
 from tests.test_seller_website import create_website, make_seller
@@ -325,10 +325,25 @@ def test_developer_app_metadata_and_install_contract(client, db):
     assert approved.status_code == 200, approved.text
 
     installed = install_app(
-        client, seller_headers, app["slug"], ["profile:read", "customers:read"]
+        client,
+        seller_headers,
+        app["slug"],
+        ["profile:read", "customers:read"],
+        config={
+            "webhook_url": "https://hooks.example.com/minuteway",
+            "webhook_secret": "whsec_adversarial_16_ABC",
+        },
     )
     assert installed["subscription_status"] == "trialing"
     assert installed["installed_version"] == "2.0.0"
+    assert installed["config"]["webhook_secret"] == "[stored-secret]"
+    assert all(
+        "whsec_adversarial_16_ABC" not in str(event.payload)
+        for event in db.query(AppEvent).filter_by(app_id=app["id"]).all()
+    )
+
+    public = client.get("/api/v1/public/sites/contract-shop").json()
+    assert any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
 
     overreach = client.post(
         f"/api/v1/seller/apps/{app['slug']}/install",
@@ -337,8 +352,92 @@ def test_developer_app_metadata_and_install_contract(client, db):
     )
     assert overreach.status_code == 422
 
+    oauth_overreach = client.post(
+        f"/api/v1/developer/apps/{app['id']}/oauth-clients",
+        json={"redirect_uris": ["https://example.com/callback"], "scopes": ["orders:write"]},
+        headers=dev_headers,
+    )
+    assert oauth_overreach.status_code == 422
+
+    version_update = client.patch(
+        f"/api/v1/developer/apps/{app['id']}",
+        json={"version": "2.0.1"},
+        headers=dev_headers,
+    )
+    assert version_update.status_code == 200
+    assert version_update.json()["status"] == "changes_requested"
+    assert client.get(f"/api/v1/apps/{app['slug']}").status_code == 404
+
+    resubmitted = client.post(
+        f"/api/v1/developer/apps/{app['id']}/submit",
+        headers=dev_headers,
+    )
+    assert resubmitted.status_code == 200
+    assert resubmitted.json()["status"] == "pending"
+
+    changes_requested = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "request_changes", "reason": "Update the privacy permissions explanation."},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert changes_requested.status_code == 200
+    assert changes_requested.json()["status"] == "changes_requested"
+
+    final_resubmission = client.post(
+        f"/api/v1/developer/apps/{app['id']}/submit",
+        headers=dev_headers,
+    )
+    assert final_resubmission.status_code == 200
+    reapproved = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "approve"},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert reapproved.status_code == 200
+
+    suspended = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "suspend", "reason": "Temporary safety review."},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert suspended.status_code == 200
+    seller_row = db.query(Seller).filter_by(user_id=seller["id"]).one()
+    suspended_installation = db.query(AppInstallation).filter_by(app_id=app["id"], seller_id=seller_row.id).one()
+    assert suspended_installation.enabled is False
+    assert suspended_installation.status == "suspended"
+
+    blocked_update = client.patch(
+        f"/api/v1/seller/apps/{app['slug']}/installation",
+        json={"enabled": True},
+        headers=seller_headers,
+    )
+    assert blocked_update.status_code == 422
+
+    blocked_oauth = client.post(
+        f"/api/v1/developer/apps/{app['id']}/oauth-clients",
+        json={"redirect_uris": ["https://example.com/callback"]},
+        headers=dev_headers,
+    )
+    assert blocked_oauth.status_code == 422
+
+    reapproved = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "approve"},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert reapproved.status_code == 200
+    db.expire_all()
+    reactivated = db.query(AppInstallation).filter_by(app_id=app["id"], seller_id=seller_row.id).one()
+    assert reactivated.status == "active"
+    assert reactivated.enabled is True
+    uninstall = client.delete(
+        f"/api/v1/seller/apps/{app['slug']}/install",
+        headers=seller_headers,
+    )
+    assert uninstall.status_code == 200, uninstall.text
+
     public = client.get("/api/v1/public/sites/contract-shop").json()
-    assert any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
+    assert not any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
 
 
 def test_developer_enable_preserves_seller_role_and_test_store_isolation(client, db):
