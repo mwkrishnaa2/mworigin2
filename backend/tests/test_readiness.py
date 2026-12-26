@@ -66,6 +66,7 @@ def test_production_settings_require_readiness_configuration():
         "database_url": "postgresql+psycopg://minuteway:secret@db:5432/minuteway",
         "public_base_url": "https://example.com",
         "cors_origins": "https://example.com",
+        "trusted_proxy_cidrs": "172.16.0.0/12",
     }
 
     assert Settings(**common).environment == "production"
@@ -77,6 +78,7 @@ def test_production_settings_require_readiness_configuration():
         ("database_url", "sqlite:///./production.db"),
         ("public_base_url", "http://example.com"),
         ("cors_origins", "*"),
+        ("trusted_proxy_cidrs", ""),
     ):
         invalid = dict(common)
         invalid[field] = value

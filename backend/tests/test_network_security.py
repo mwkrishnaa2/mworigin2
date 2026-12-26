@@ -54,6 +54,7 @@ def test_production_settings_accept_generated_entropy_secret():
         database_url="postgresql+psycopg://minuteway:secret@db:5432/minuteway",
         public_base_url="https://example.com",
         cors_origins="https://example.com",
+        trusted_proxy_cidrs="172.16.0.0/12",
     )
     assert settings_value.secret_key == secret
 
@@ -195,6 +196,12 @@ def test_compose_and_deploy_configs_have_no_insecure_secret_fallback():
     assert 'worker:' in deploy
     assert 'REDIS_URL: redis://redis:6379/0' in deploy
     assert '/ready' in deploy
+    assert 'entrypoint:' in deploy
+    assert 'python", "-m", "app.workers.runner' in deploy
+    assert 'internal:' in deploy
+    assert 'TRUSTED_PROXY_CIDRS' in deploy
+    assert 'COOKIE_SECURE: "true"' in deploy
+    assert 'REQUIRE_EXTERNAL_ORDER_SIGNATURE: "true"' in deploy
 
 
 def _request(peer: str, forwarded: str = "") -> Request:

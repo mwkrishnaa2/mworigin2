@@ -132,7 +132,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **SEC-02 — Complete deployment boundaries for outbound requests and limiter**
 
-- **Status/root cause:** app defenses are locally tested; deployment egress, proxy chain and shared Redis are not configured. `deploy/docker-compose.prod.yml` lacks Redis/worker and trusted-proxy settings.
+- **Status/root cause:** app defenses and isolated Compose topology are locally tested. DB/Redis are on an internal network, Redis/worker/readiness are wired, and production startup requires trusted proxy CIDRs. Hosted Caddy/Nginx hops and external firewall egress remain deployment-owner verification.
 - **Start:** `backend/app/core/rate_limit.py`, `backend/app/services/safe_webhooks.py`, `deploy/docker-compose.prod.yml`, `frontend/nginx.conf`, `deploy/Caddyfile`.
 - **Next action:** document the actual hop/network topology and set only verified trusted proxy CIDRs; add a Redis service with health checks in production Compose; enforce egress policy at the platform/firewall. Do not guess proxy subnets.
 - **Dependencies:** deployment owner/network approval; no production access is authorized.

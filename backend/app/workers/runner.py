@@ -63,18 +63,25 @@ def main() -> None:
         raise SystemExit("REDIS_URL is required to run the worker")
     import redis
 
-    client = redis.Redis.from_url(settings.redis_url)
+    client = redis.Redis.from_url(
+        settings.redis_url,
+        socket_connect_timeout=2,
+        socket_timeout=10,
+    )
     logger.info("MinuteWay worker listening on %s", PENDING_QUEUE)
     recovered = recover_processing(client)
     if recovered:
         logger.warning("Recovered %s interrupted queue items", recovered)
     while True:
-        raw = client.brpoplpush(PENDING_QUEUE, PROCESSING_QUEUE, timeout=5)
-        if not raw:
-            time.sleep(0.2)
-            continue
         try:
+            raw = client.brpoplpush(PENDING_QUEUE, PROCESSING_QUEUE, timeout=5)
+            if not raw:
+                time.sleep(0.2)
+                continue
             process_item(client, raw)
+        except redis.exceptions.RedisError:
+            logger.exception("Redis queue connection failed; retrying")
+            time.sleep(1)
         except Exception:
             logger.exception("Worker failed to parse or acknowledge queue item")
 

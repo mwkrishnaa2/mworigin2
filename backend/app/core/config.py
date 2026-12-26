@@ -89,6 +89,8 @@ class Settings(BaseSettings):
                 raise ValueError("PUBLIC_BASE_URL must use HTTPS in production")
             if "*" in self.cors_origins:
                 raise ValueError("Wildcard CORS origins are not allowed in production")
+            if not self.trusted_proxy_cidrs.strip():
+                raise ValueError("TRUSTED_PROXY_CIDRS must be configured in production")
         return self
 
     @field_validator("trusted_proxy_cidrs")
