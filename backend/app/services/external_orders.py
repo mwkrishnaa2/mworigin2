@@ -1,9 +1,10 @@
 import secrets
-from datetime import timedelta
+from datetime import timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.errors import NotFound, ValidationError
 from app.core.utils import utcnow
 from app.models import (
@@ -177,8 +178,17 @@ def record_event(
         raise NotFound("Referral not found for this supplier")
 
     occurred_at = payload.occurred_at or utcnow()
+    if occurred_at.tzinfo is None:
+        occurred_at = occurred_at.replace(tzinfo=timezone.utc)
+    else:
+        occurred_at = occurred_at.astimezone(timezone.utc)
+    if settings.environment.lower() == "production":
+        age_seconds = (utcnow() - occurred_at).total_seconds()
+        max_age = max(60, settings.external_order_event_max_age_seconds)
+        if age_seconds < -300 or age_seconds > max_age:
+            raise ValidationError("External order event timestamp is outside the accepted replay window")
     event_key = payload.event_id or (
-        f"{payload.supplier_order_id}:{payload.event}:{occurred_at.isoformat()}"
+        f"{payload.supplier_order_id}:{payload.event}"
     )
     existing = (
         db.query(ExternalOrderEvent)

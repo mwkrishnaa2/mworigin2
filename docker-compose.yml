@@ -19,7 +19,7 @@ services:
     environment:
       ENVIRONMENT: production
       DEBUG: "false"
-      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-please-use-a-long-random-secret}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the environment before starting}
       DATABASE_URL: postgresql+psycopg://minuteway:minuteway@db:5432/minuteway
       CORS_ORIGINS: http://localhost:8080,http://localhost:12000,https://work-1-pkpkfinonascdqqh.prod-runtime.all-hands.dev
       PUBLIC_BASE_URL: https://work-1-pkpkfinonascdqqh.prod-runtime.all-hands.dev

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.constants import APP_CATEGORIES
 from app.core.errors import ValidationError
-from app.core.utils import utcnow
+from app.core.utils import new_id, utcnow
 from app.core.webhook_urls import parse_webhook_url
 from app.models import (
     App,
@@ -579,6 +579,7 @@ def dispatch_app_event(db: Session, seller_id: str, event: str, payload: dict) -
                 "app_id": app.id,
                 "seller_id": seller_id,
                 "installation_id": installation.id,
+                "delivery_id": new_id(),
                 "event": event,
                 "payload": payload,
                 "url": url,

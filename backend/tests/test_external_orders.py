@@ -206,6 +206,35 @@ def test_supplier_event_updates_referral_and_buyer_order_idempotently(client, db
     assert row["website_mode"] == "external"
 
 
+def test_external_event_without_event_id_is_duplicate_across_timestamp_changes(client):
+    _, headers, product, _ = make_seller_with_external_checkout(client)
+    api_key = make_api_key(client, headers)
+    referral = client.post(
+        f"/api/v1/public/products/{product['id']}/external-checkout",
+        json={"quantity": 1},
+        headers=csrf_headers(client),
+    )
+    assert referral.status_code == 200, referral.text
+    referral_code = referral.json()["referral_code"]
+
+    payload = {
+        "referral_id": referral_code,
+        "supplier_order_id": "SUP-ORD-REPLAY",
+        "event": "order_confirmed",
+        "occurred_at": "2026-12-10T12:00:00+05:30",
+    }
+    first = signed_event(client, api_key, payload)
+    assert first.status_code == 200, first.text
+    replay = signed_event(
+        client,
+        api_key,
+        {**payload, "occurred_at": "2026-12-10T12:00:01+05:30"},
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["duplicate"] is True
+    assert replay.json()["order_id"] == first.json()["order_id"]
+
+
 def test_supplier_event_rejects_bad_signature_and_other_supplier(client):
     _, headers, product, _ = make_seller_with_external_checkout(client)
     api_key = make_api_key(client, headers)

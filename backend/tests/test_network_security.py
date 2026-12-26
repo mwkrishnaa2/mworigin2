@@ -6,13 +6,32 @@ import redis
 from fastapi import Request
 from httpcore._backends.sync import SyncBackend
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.errors import RateLimited, ServiceUnavailable, ValidationError
 from app.core.rate_limit import SlidingWindowLimiter, client_key
 from app.core.webhook_urls import parse_webhook_url
 from app.schemas.models import AppInstallIn, AppInstallationUpdateIn, WebhookCreateIn
 from app.services import safe_webhooks
 from app.services.safe_webhooks import PinnedSyncBackend, resolve_public_addresses
+from app.services.tasks import _signed_webhook_envelope
+
+
+def test_production_settings_reject_weak_secret():
+    with pytest.raises(ValueError, match="SECRET_KEY"):
+        Settings(environment="production", secret_key="short")
+
+
+def test_signed_webhook_envelope_has_timestamp_delivery_id_and_signed_body():
+    body = b'{"event":"test"}'
+    timestamp, delivery_id, signature = _signed_webhook_envelope(
+        "whsec_test",
+        "delivery-123",
+        body,
+        1700000000,
+    )
+    assert timestamp == "1700000000"
+    assert delivery_id == "delivery-123"
+    assert len(signature) == 64
 
 
 def _request(peer: str, forwarded: str = "") -> Request:

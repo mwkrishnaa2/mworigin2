@@ -1,7 +1,7 @@
 from functools import lru_cache
 import ipaddress
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -56,9 +56,21 @@ class Settings(BaseSettings):
     trusted_proxy_cidrs: str = ""
     test_store_log_requests_per_minute: int = 30
     require_external_order_signature: bool = False
+    external_order_event_max_age_seconds: int = 300
     seed_on_startup: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.environment.lower() == "production":
+            weak_keys = {
+                "dev-only-change-me-in-production-please",
+                "change-me-in-production-please-use-a-long-random-secret",
+            }
+            if len(self.secret_key.strip()) < 32 or self.secret_key.strip() in weak_keys:
+                raise ValueError("SECRET_KEY must be a unique random value of at least 32 characters in production")
+        return self
 
     @field_validator("trusted_proxy_cidrs")
     @classmethod
