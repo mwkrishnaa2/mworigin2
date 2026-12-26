@@ -5,7 +5,7 @@
 - Repository: https://github.com/mwkrishnaa2/mworigin2
 - Default branch: `main`
 - Integration branch: `integration/minuteway-unified`
-- Integration HEAD at source handover: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
+- Integration HEAD at source handover: `a0ce2ed8a577d9387bcbbeb7bc66867ce57e9954`
 - PR: https://github.com/mwkrishnaa2/mworigin2/pull/3
 - Status: open, merge state CLEAN
 
@@ -19,8 +19,8 @@
 ## Unified Bitbucket branch
 
 - Branch: `feature/minuteway-unified-integration`
-- Pushed commit: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
-- Remote verification: `git ls-remote` confirmed the branch SHA.
+- Previously reported pushed commit: `a0ce2ed8a577d9387bcbbeb7bc66867ce57e9954`
+- Independent remote verification: BLOCKED because Bitbucket credentials are unavailable.
 
 ## Unified source rule
 

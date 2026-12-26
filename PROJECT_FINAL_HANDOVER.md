@@ -13,7 +13,7 @@ No merge or live deployment is authorized or claimed.
 - Reelio source commit: `47fb294157a422ceca9e24cc410dec4bec6f95b5`
 - Reelio branch: `feature/creator-brand-workspaces`
 - GitHub PR: https://github.com/mwkrishnaa2/mworigin2/pull/3
-- GitHub latest unified source commit at handover: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
+- GitHub latest unified source commit at handover: `a0ce2ed8a577d9387bcbbeb7bc66867ce57e9954`
 - Bitbucket unified branch: `feature/minuteway-unified-integration`
 
 ## Integrated result

@@ -10,8 +10,8 @@
 - [x] Disposable PostgreSQL migration verification executed.
 - [x] Security review and audit updated.
 - [x] GitHub PR remains open and clean.
-- [x] Complete unified source pushed to verified Bitbucket branch.
-- [x] Bitbucket remote commit SHA verified.
+- [x] Unified Bitbucket push result recorded as previously reported.
+- [ ] Independent Bitbucket remote SHA verification — BLOCKED.
 - [x] Tracked source inventory verified.
 - [x] Secret-pattern scan executed.
 - [x] 12 handover documents committed.
