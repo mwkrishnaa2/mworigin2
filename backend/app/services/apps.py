@@ -404,6 +404,11 @@ def _event(
     payload: dict | None = None,
     status: str = "ok",
 ) -> AppEvent:
+    safe_payload = dict(payload or {})
+    if "config" in safe_payload and isinstance(safe_payload["config"], dict):
+        safe_payload["config"] = dict(safe_payload["config"])
+        if "webhook_secret" in safe_payload["config"]:
+            safe_payload["config"]["webhook_secret"] = "[stored-secret]"
     row = AppEvent(
         app_id=app.id,
         seller_id=seller.id,
@@ -411,7 +416,7 @@ def _event(
         event_type=event_type,
         status=status,
         message=message,
-        payload=payload or {},
+        payload=safe_payload,
     )
     db.add(row)
     if installation:
@@ -593,8 +598,6 @@ def dispatch_app_event(db: Session, seller_id: str, event: str, payload: dict) -
                 "delivery_id": new_id(),
                 "event": event,
                 "payload": payload,
-                "url": url,
-                "secret": config.get("webhook_secret") or "",
             },
         )
         count += 1

@@ -1,8 +1,13 @@
 import hashlib
 import hmac
 import json
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
+from app.core.db import SessionLocal
+from app.models import ExternalCheckoutReferral, ExternalOrderEvent, Seller
+from app.services.external_orders import record_event
+from app.schemas.models import ExternalOrderEventIn
 from tests.conftest import auth_headers, create_product, make_admin, register
 
 
@@ -254,7 +259,7 @@ def test_external_event_replay_cannot_regress_later_state(client):
             "payment_status": "failed",
         },
     )
-    assert replay_later_confirmed.status_code == 200
+    assert replay_later_confirmed.status_code == 422
 
     tracking = client.get(f"/api/v1/public/external-orders/{referral_code}")
     assert tracking.status_code == 200, tracking.text
@@ -290,6 +295,144 @@ def test_external_event_out_of_order_is_rejected(client):
     }
     response = signed_event(client, api_key, older_confirmed)
     assert response.status_code == 422
+
+
+def test_external_order_legitimate_transition_matrix_and_terminal_states(client):
+    _, headers, product, _ = make_seller_with_external_checkout(client)
+    api_key = make_api_key(client, headers)
+    referral = client.post(
+        f"/api/v1/public/products/{product['id']}/external-checkout",
+        json={"quantity": 1},
+        headers=csrf_headers(client),
+    )
+    assert referral.status_code == 200, referral.text
+    code = referral.json()["referral_code"]
+
+    transitions = [
+        ("order_confirmed", "confirmed", "pending", "2026-12-10T10:00:00+05:30"),
+        ("order_paid", "confirmed", "paid", "2026-12-10T10:30:00+05:30"),
+        ("order_shipped", "shipped", "paid", "2026-12-10T11:00:00+05:30"),
+        ("order_delivered", "delivered", "paid", "2026-12-10T12:00:00+05:30"),
+    ]
+    for index, (event, expected_status, expected_payment, occurred_at) in enumerate(transitions):
+        payload = {
+            "referral_id": code,
+            "supplier_order_id": "SUP-ORD-MATRIX",
+            "event": event,
+            "event_id": f"matrix-{index}",
+            "occurred_at": occurred_at,
+        }
+        response = signed_event(client, api_key, payload)
+        assert response.status_code == 200, response.text
+        assert response.json()["order_status"] == expected_status
+        assert response.json()["payment_status"] == expected_payment
+
+    backward = signed_event(
+        client,
+        api_key,
+        {
+            "referral_id": code,
+            "supplier_order_id": "SUP-ORD-MATRIX",
+            "event": "order_confirmed",
+            "event_id": "matrix-backward",
+            "occurred_at": "2026-12-10T12:30:00+05:30",
+            "status": "confirmed",
+            "payment_status": "failed",
+        },
+    )
+    assert backward.status_code == 422
+
+    cancelled = signed_event(
+        client,
+        api_key,
+        {
+            "referral_id": code,
+            "supplier_order_id": "SUP-ORD-MATRIX",
+            "event": "order_cancelled",
+            "event_id": "matrix-cancelled",
+            "occurred_at": "2026-12-10T13:00:00+05:30",
+            "payment_status": "refunded",
+        },
+    )
+    assert cancelled.status_code == 200
+    assert cancelled.json()["order_status"] == "cancelled"
+    assert cancelled.json()["payment_status"] == "refunded"
+
+    terminal_shipped = signed_event(
+        client,
+        api_key,
+        {
+            "referral_id": code,
+            "supplier_order_id": "SUP-ORD-MATRIX",
+            "event": "order_shipped",
+            "event_id": "matrix-terminal-regression",
+            "occurred_at": "2026-12-10T13:30:00+05:30",
+        },
+    )
+    assert terminal_shipped.status_code == 422
+
+    refunded_paid = signed_event(
+        client,
+        api_key,
+        {
+            "referral_id": code,
+            "supplier_order_id": "SUP-ORD-MATRIX",
+            "event": "order_paid",
+            "event_id": "matrix-refunded-to-paid",
+            "occurred_at": "2026-12-10T14:00:00+05:30",
+        },
+    )
+    assert refunded_paid.status_code == 422
+
+
+def test_external_event_concurrent_same_id_is_one_commit(client, db):
+    _, headers, product, _ = make_seller_with_external_checkout(client)
+    api_key = make_api_key(client, headers)
+    referral = client.post(
+        f"/api/v1/public/products/{product['id']}/external-checkout",
+        json={"quantity": 1},
+        headers=csrf_headers(client),
+    )
+    assert referral.status_code == 200, referral.text
+    code = referral.json()["referral_code"]
+
+    referral_row = db.query(ExternalCheckoutReferral).filter_by(code=code).one()
+    seller_id = referral_row.seller_id
+    payload = ExternalOrderEventIn(
+        referral_id=code,
+        supplier_order_id="SUP-CONCURRENT",
+        event="order_confirmed",
+        event_id="concurrent-event-id",
+        occurred_at="2026-12-10T10:00:00+05:30",
+    )
+
+    def submit():
+        session = SessionLocal()
+        try:
+            seller = session.get(Seller, seller_id)
+            _, _, duplicate = record_event(
+                session,
+                seller=seller,
+                payload=payload,
+                signature_verified=True,
+            )
+            session.commit()
+            return duplicate
+        finally:
+            session.close()
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outputs = list(pool.map(lambda _: submit(), range(8)))
+    assert outputs.count(False) == 1
+    assert outputs.count(True) == 7
+
+    session = SessionLocal()
+    try:
+        row = session.query(ExternalCheckoutReferral).filter_by(code=code).one()
+        event_count = session.query(ExternalOrderEvent).filter_by(referral_id=row.id).count()
+        assert event_count == 1
+    finally:
+        session.close()
 
 
 def test_external_event_without_event_id_is_duplicate_across_timestamp_changes(client):

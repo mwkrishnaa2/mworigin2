@@ -3,6 +3,7 @@ from datetime import timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import settings
 from app.core.errors import NotFound, ValidationError
@@ -174,14 +175,16 @@ _TERMINAL_STATUSES = {"cancelled", "returned"}
 
 
 def _monotonic_order_status(current: str, requested: str) -> str:
-    if requested not in _STATUS_RANK and requested not in _TERMINAL_STATUSES:
-        return current
     if current in _TERMINAL_STATUSES:
+        if requested != current:
+            raise ValidationError(f"Terminal external order state {current} cannot regress or change")
+        return current
+    if requested not in _STATUS_RANK and requested not in _TERMINAL_STATUSES:
         return current
     if requested in _TERMINAL_STATUSES:
         return requested
     if _STATUS_RANK[requested] < _STATUS_RANK.get(current, 0):
-        return current
+        raise ValidationError(f"External order state cannot move backward from {current} to {requested}")
     return requested
 
 
@@ -189,11 +192,11 @@ def _monotonic_payment_status(current: str, requested: str) -> str:
     if requested not in {"pending", "paid", "cod_pending", "refunded", "failed"}:
         return current
     if current == "refunded":
+        if requested != "refunded":
+            raise ValidationError("Refunded external payment state cannot regress")
         return current
     if current == "paid" and requested in {"pending", "cod_pending", "failed"}:
-        return current
-    if current in {"pending", "cod_pending", "failed"} and requested == "refunded":
-        return current
+        raise ValidationError(f"Paid external payment state cannot move to {requested}")
     return requested
 
 
@@ -221,9 +224,7 @@ def record_event(
         max_age = max(60, settings.external_order_event_max_age_seconds)
         if age_seconds < -300 or age_seconds > max_age:
             raise ValidationError("External order event timestamp is outside the accepted replay window")
-    event_key = payload.event_id or (
-        f"{payload.supplier_order_id}:{payload.event}"
-    )
+    event_key = f"{referral.id}:{payload.event_id or f'{payload.supplier_order_id}:{payload.event}'}"
     existing = (
         db.query(ExternalOrderEvent)
         .filter(
@@ -352,6 +353,24 @@ def record_event(
             },
         )
     )
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        referral = db.query(ExternalCheckoutReferral).filter(
+            ExternalCheckoutReferral.id == referral.id
+        ).first()
+        existing = (
+            db.query(ExternalOrderEvent)
+            .filter(
+                ExternalOrderEvent.referral_id == referral.id,
+                ExternalOrderEvent.event_key == event_key,
+            )
+            .first()
+        )
+        if existing:
+            return referral, existing, True
+        raise
 
     referral.order_id = order.id
     referral.status = order.status

@@ -1,5 +1,5 @@
 from app.core.config import settings
-from app.models import AppInstallation, DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
+from app.models import AppEvent, AppInstallation, DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
 from tests.conftest import auth_headers, create_product, make_admin, register
 from tests.test_commerce import csrf_headers, order_payload
 from tests.test_seller_website import create_website, make_seller
@@ -325,10 +325,22 @@ def test_developer_app_metadata_and_install_contract(client, db):
     assert approved.status_code == 200, approved.text
 
     installed = install_app(
-        client, seller_headers, app["slug"], ["profile:read", "customers:read"]
+        client,
+        seller_headers,
+        app["slug"],
+        ["profile:read", "customers:read"],
+        config={
+            "webhook_url": "https://hooks.example.com/minuteway",
+            "webhook_secret": "whsec_adversarial_16_ABC",
+        },
     )
     assert installed["subscription_status"] == "trialing"
     assert installed["installed_version"] == "2.0.0"
+    assert installed["config"]["webhook_secret"] == "[stored-secret]"
+    assert all(
+        "whsec_adversarial_16_ABC" not in str(event.payload)
+        for event in db.query(AppEvent).filter_by(app_id=app["id"]).all()
+    )
 
     public = client.get("/api/v1/public/sites/contract-shop").json()
     assert any(ext["app_slug"] == app["slug"] for ext in public["extensions"])
@@ -393,6 +405,31 @@ def test_developer_app_metadata_and_install_contract(client, db):
     suspended_installation = db.query(AppInstallation).filter_by(app_id=app["id"], seller_id=seller_row.id).one()
     assert suspended_installation.enabled is False
     assert suspended_installation.status == "suspended"
+
+    blocked_update = client.patch(
+        f"/api/v1/seller/apps/{app['slug']}/installation",
+        json={"enabled": True},
+        headers=seller_headers,
+    )
+    assert blocked_update.status_code == 422
+
+    blocked_oauth = client.post(
+        f"/api/v1/developer/apps/{app['id']}/oauth-clients",
+        json={"redirect_uris": ["https://example.com/callback"]},
+        headers=dev_headers,
+    )
+    assert blocked_oauth.status_code == 422
+
+    reapproved = client.post(
+        f"/api/v1/admin/apps/{app['id']}/review",
+        json={"action": "approve"},
+        headers=auth_headers(admin.id, "admin"),
+    )
+    assert reapproved.status_code == 200
+    db.expire_all()
+    reactivated = db.query(AppInstallation).filter_by(app_id=app["id"], seller_id=seller_row.id).one()
+    assert reactivated.status == "active"
+    assert reactivated.enabled is True
     uninstall = client.delete(
         f"/api/v1/seller/apps/{app['slug']}/install",
         headers=seller_headers,

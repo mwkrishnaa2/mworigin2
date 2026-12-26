@@ -79,6 +79,9 @@ def _validate_app_webhook_config(config: dict) -> None:
     secret = config.get("webhook_secret")
     if not isinstance(secret, str) or len(secret.strip()) < 16:
         raise ValueError("webhook_secret is required and must contain at least 16 characters")
+    secret = secret.strip()
+    if len(set(secret)) < 8 or not re.search(r"[A-Za-z]", secret) or not re.search(r"[0-9]", secret):
+        raise ValueError("webhook_secret has insufficient entropy")
 
 
 class RegisterIn(BaseModel):

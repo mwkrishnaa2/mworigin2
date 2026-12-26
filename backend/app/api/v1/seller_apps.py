@@ -31,13 +31,16 @@ def _app_out(app: App) -> AppOut:
 
 
 def _installation_out(row: AppInstallation) -> AppInstallationOut:
+    safe_config = dict(row.config or {})
+    if "webhook_secret" in safe_config:
+        safe_config["webhook_secret"] = "[stored-secret]"
     return AppInstallationOut(
         id=row.id,
         app_id=row.app_id,
         status=row.status,
         enabled=row.enabled,
         scopes=row.scopes or [],
-        config=row.config or {},
+        config=safe_config,
         installed_version=row.installed_version or "",
         subscription_status=row.subscription_status,
         trial_ends_at=row.trial_ends_at,

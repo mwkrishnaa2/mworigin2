@@ -35,6 +35,19 @@ def test_development_settings_accept_local_development_secret():
     settings_value = Settings(environment="development")
     assert settings_value.secret_key
 
+def test_production_settings_reject_low_entropy_secret():
+    with pytest.raises(ValueError, match="insufficient entropy"):
+        Settings(environment="production", secret_key="A" * 32)
+    with pytest.raises(ValueError, match="insufficient entropy"):
+        Settings(environment="production", secret_key="aaaaaaaaaa1111111111111111111111")
+
+
+def test_production_settings_accept_generated_entropy_secret():
+    import secrets
+    secret = secrets.token_urlsafe(48)
+    settings_value = Settings(environment="production", secret_key=secret)
+    assert settings_value.secret_key == secret
+
 
 def test_signed_webhook_envelope_has_timestamp_delivery_id_and_signed_body():
     body = b'{"event":"test"}'
@@ -66,6 +79,98 @@ def test_signed_webhook_envelope_has_timestamp_delivery_id_and_signed_body():
         1700000000,
     )[2]
     assert retry_signature == signature
+
+
+def test_suspended_app_worker_never_posts_unsigned_delivery(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import tasks
+
+    installation = SimpleNamespace(
+        id="installation-1",
+        status="suspended",
+        enabled=False,
+        config={"webhook_url": "https://hooks.example.com/events"},
+    )
+    app = SimpleNamespace(id="app-1", slug="sandbox-app", status="suspended")
+    seller = SimpleNamespace(id="seller-1")
+
+    class FakeDB:
+        def get(self, model, value):
+            if model.__name__ == "AppInstallation":
+                return installation
+            if model.__name__ == "App":
+                return app
+            if model.__name__ == "Seller":
+                return seller
+            return None
+
+        def add(self, _value):
+            pass
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: FakeDB())
+    posted = []
+    monkeypatch.setattr(tasks, "post_webhook", lambda *args, **kwargs: posted.append((args, kwargs)) or 200)
+    tasks.deliver_app_webhook({
+        "installation_id": "installation-1",
+        "app_id": "app-1",
+        "seller_id": "seller-1",
+        "delivery_id": "delivery-1",
+        "event": "order.created",
+        "payload": {"order_id": "order-1"},
+    })
+    assert posted == []
+
+
+def test_active_app_worker_never_posts_without_signing_secret(monkeypatch):
+    from types import SimpleNamespace
+    from app.services import tasks
+
+    installation = SimpleNamespace(
+        id="installation-2",
+        status="active",
+        enabled=True,
+        config={"webhook_url": "https://hooks.example.com/events"},
+    )
+    app = SimpleNamespace(id="app-2", slug="sandbox-app", status="approved")
+    seller = SimpleNamespace(id="seller-2")
+
+    class FakeDB:
+        def get(self, model, value):
+            if model.__name__ == "AppInstallation":
+                return installation
+            if model.__name__ == "App":
+                return app
+            if model.__name__ == "Seller":
+                return seller
+            return None
+
+        def add(self, _value):
+            pass
+
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(tasks, "SessionLocal", lambda: FakeDB())
+    posted = []
+    monkeypatch.setattr(tasks, "post_webhook", lambda *args, **kwargs: posted.append((args, kwargs)) or 200)
+    tasks.deliver_app_webhook({
+        "installation_id": "installation-2",
+        "app_id": "app-2",
+        "seller_id": "seller-2",
+        "delivery_id": "delivery-2",
+        "event": "order.created",
+        "payload": {"order_id": "order-2"},
+    })
+    assert posted == []
 
 
 def test_compose_and_deploy_configs_have_no_insecure_secret_fallback():

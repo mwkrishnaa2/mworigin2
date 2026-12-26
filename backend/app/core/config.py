@@ -1,5 +1,6 @@
 from functools import lru_cache
 import ipaddress
+import math
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -68,8 +69,13 @@ class Settings(BaseSettings):
                 "dev-only-change-me-in-production-please",
                 "change-me-in-production-please-use-a-long-random-secret",
             }
-            if len(self.secret_key.strip()) < 32 or self.secret_key.strip() in weak_keys:
+            secret = self.secret_key.strip()
+            if len(secret) < 32 or secret in weak_keys:
                 raise ValueError("SECRET_KEY must be a unique random value of at least 32 characters in production")
+            counts = {char: secret.count(char) for char in set(secret)}
+            entropy = -sum((count / len(secret)) * math.log2(count / len(secret)) for count in counts.values())
+            if len(counts) < 12 or entropy < 3.5:
+                raise ValueError("SECRET_KEY has insufficient entropy in production")
         return self
 
     @field_validator("trusted_proxy_cidrs")
