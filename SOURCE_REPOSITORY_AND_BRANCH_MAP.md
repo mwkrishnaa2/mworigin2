@@ -5,7 +5,7 @@
 - Repository: https://github.com/mwkrishnaa2/mworigin2
 - Default branch: `main`
 - Integration branch: `integration/minuteway-unified`
-- Integration HEAD at source handover: `e7b1e1b0b67c1a5ba10fff9c5ae20697e823f2f3`
+- Integration HEAD at source handover: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
 - PR: https://github.com/mwkrishnaa2/mworigin2/pull/3
 - Status: open, merge state CLEAN
 
@@ -19,7 +19,7 @@
 ## Unified Bitbucket branch
 
 - Branch: `feature/minuteway-unified-integration`
-- Pushed commit: `e7b1e1b0b67c1a5ba10fff9c5ae20697e823f2f3`
+- Pushed commit: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
 - Remote verification: `git ls-remote` confirmed the branch SHA.
 
 ## Unified source rule

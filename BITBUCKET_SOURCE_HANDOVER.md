@@ -14,7 +14,7 @@ The branch must contain the MWOrigin2 source plus the integrated Reelio addition
 Verified pushed branch:
 
 - `feature/minuteway-unified-integration`
-- Commit: `e7b1e1b0b67c1a5ba10fff9c5ae20697e823f2f3`
+- Commit: `10b8181133c6c7ef976e50cf44ea98dc477d3810`
 - Remote `git ls-remote` verification passed.
 - Bitbucket PR form:
   https://bitbucket.org/minuteway/minuteway-reelio/pull-requests/new?source=feature/minuteway-unified-integration&t=1

@@ -12,6 +12,9 @@
 - [x] GitHub PR remains open and clean.
 - [x] Complete unified source pushed to verified Bitbucket branch.
 - [x] Bitbucket remote commit SHA verified.
+- [x] Tracked source inventory verified.
+- [x] Secret-pattern scan executed.
+- [x] 12 handover documents committed.
 - [ ] Live Render target verified.
 - [ ] Live database backup/restore verified.
 - [ ] Persistent media/worker verified.
