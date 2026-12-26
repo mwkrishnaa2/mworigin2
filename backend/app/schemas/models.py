@@ -989,6 +989,33 @@ class BrandAccountOut(BaseModel):
     membership_role: str
 
 
+class BrandAccountUpdateIn(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    business_type: Literal["brand", "manufacturer", "distributor", "retailer", "agency", "other"] = "brand"
+    description: str = Field(default="", max_length=5000)
+    website_url: str = Field(default="", max_length=500)
+    city: str = Field(default="", max_length=100)
+    state: str = Field(default="", max_length=100)
+    country: str = Field(default="India", max_length=100)
+    phone: str = Field(default="", max_length=20)
+    category: str = Field(default="", max_length=120)
+    secondary_categories: list[str] = Field(default_factory=list, max_length=20)
+    service_areas: list[str] = Field(default_factory=list, max_length=100)
+    logo_path: str = Field(default="", max_length=300)
+    onboarding_completed: bool = False
+
+    @field_validator("website_url")
+    @classmethod
+    def valid_brand_website(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        parsed = urlparse(value)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Brand website must be a public HTTPS URL")
+        return value
+
+
 class BrandAccountReviewIn(BaseModel):
     action: Literal["verify", "reject"]
     note: str = Field(default="", max_length=1000)
