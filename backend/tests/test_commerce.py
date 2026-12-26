@@ -1,5 +1,6 @@
 from tests.conftest import auth_headers, create_product, register
 from tests.test_seller_website import create_website, make_seller
+from app.models import TrustRecord
 
 
 def setup_shop(client, slug="shop-orders", stock=10):
@@ -67,6 +68,39 @@ def test_inventory_tracks_stock_and_movements(client):
     movements = client.get(f"/api/v1/seller/inventory/{product['id']}/movements", headers=headers)
     assert movements.status_code == 200
     assert any(m["reason"] == "restock" and m["delta"] == 5 for m in movements.json())
+
+
+def test_seller_manual_payment_is_not_presented_as_captured(client, db):
+    _, seller_headers, product = setup_shop(client, slug="shop-evidence", stock=5)
+    placed = client.post(
+        "/api/v1/public/sites/shop-evidence/orders",
+        json=order_payload(product["id"], quantity=1),
+        headers=csrf_headers(client),
+    )
+    assert placed.status_code == 201, placed.text
+    order = placed.json()["order"]
+
+    updated = client.patch(
+        f"/api/v1/seller/orders/{order['id']}",
+        json={"payment_status": "paid"},
+        headers=seller_headers,
+    )
+    assert updated.status_code == 200, updated.text
+
+    records = db.query(TrustRecord).filter(
+        TrustRecord.subject_type == "payment",
+        TrustRecord.subject_id == order["id"],
+    ).all()
+    seller_record = next(row for row in records if row.event_type == "payment.seller_reported")
+    assert seller_record.status == "pending"
+    assert seller_record.evidence["source"] == "seller"
+    assert seller_record.evidence["provider_verified"] is False
+    assert all(row.event_type != "payment.captured" for row in records)
+
+    public = client.get(f"/api/v1/public/orders/{order['public_token']}/trust")
+    assert public.status_code == 200, public.text
+    assert "payment.captured" not in public.text
+    assert any(row["event_type"] == "payment.seller_reported" for row in public.json()["records"])
 
 
 def test_website_order_deducts_stock_and_tracks_publicly(client):

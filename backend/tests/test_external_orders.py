@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
 from app.core.db import SessionLocal
-from app.models import ExternalCheckoutReferral, ExternalOrderEvent, Seller
+from app.models import ExternalCheckoutReferral, ExternalOrderEvent, Seller, TrustRecord
 from app.services.external_orders import record_event
 from app.schemas.models import ExternalOrderEventIn
 from tests.conftest import auth_headers, create_product, make_admin, register
@@ -167,6 +167,14 @@ def test_supplier_event_updates_referral_and_buyer_order_idempotently(client, db
     assert shipped.json()["order_id"] == first_body["order_id"]
     assert shipped.json()["order_status"] == "shipped"
     assert shipped.json()["payment_status"] == "paid"
+    supplier_payment = db.query(TrustRecord).filter(
+        TrustRecord.subject_type == "payment",
+        TrustRecord.subject_id == first_body["order_id"],
+        TrustRecord.event_type == "payment.supplier_reported",
+    ).one()
+    assert supplier_payment.status == "pending"
+    assert supplier_payment.evidence["source"] == "supplier"
+    assert supplier_payment.evidence["provider_verified"] is False
 
     tracking = client.get(f"/api/v1/public/external-orders/{referral_code}")
     assert tracking.status_code == 200, tracking.text

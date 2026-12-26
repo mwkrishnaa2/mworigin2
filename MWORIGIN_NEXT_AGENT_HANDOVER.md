@@ -122,7 +122,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **SEC-01 — Correct trust/payment evidence provenance**
 
-- **Status/root cause:** unresolved. Seller-entered/manual order updates and supplier callbacks can be confused with independently verified payment/order evidence in trust summaries or event labels.
+- **Status/root cause:** locally resolved. Seller-entered/manual updates and supplier callbacks no longer emit provider-captured labels. Seller records use seller-reported pending evidence; supplier callbacks use supplier-reported pending evidence.
 - **Start:** inspect `backend/app/api/v1/seller_commerce.py`, `backend/app/services/trust_engine.py`, `backend/app/api/v1/seller_trust.py`, public order schemas/tracking and ad conversion reporting.
 - **Next action:** trace the seller “paid” and delivery transitions into order/trust records; preserve historical append-only records; distinguish manual seller-reported, supplier-reported, buyer handover verified and payment-provider verified states.
 - **Dependencies:** product decision on evidence vocabulary; no provider credential is needed for the local semantic fix.

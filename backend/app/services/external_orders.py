@@ -19,12 +19,14 @@ from app.models import (
     ProductVariant,
     Seller,
     SellerWebsite,
+    TrustRecord,
     User,
 )
 from app.schemas.models import ExternalOrderEventIn, ExternalOrderTrackingOut, ExternalOrderTrackingEventOut
 from app.services.commerce import order_number
 from app.services.advertising import record_ad_conversion
 from app.services.notifications import notify
+from app.services.trust_engine import record_order_status
 
 EVENT_ORDER_STATUS = {
     "order_confirmed": "confirmed",
@@ -379,6 +381,28 @@ def record_event(
     referral.total_paise = amount_paise
     referral.currency = payload.currency.upper()
     referral.last_event_at = occurred_at
+
+    if payment_status == "paid":
+        existing_payment_record = db.query(TrustRecord).filter(
+            TrustRecord.seller_id == referral.seller_id,
+            TrustRecord.subject_type == "payment",
+            TrustRecord.subject_id == order.id,
+            TrustRecord.event_type == "payment.supplier_reported",
+        ).first()
+        if not existing_payment_record:
+            record_order_status(
+                db,
+                order,
+                "payment.supplier_reported",
+                "pending",
+                "Supplier reported payment; MWOrigin did not independently verify capture.",
+                {
+                    "payment_status": "paid",
+                    "source": "supplier",
+                    "signature_verified": signature_verified,
+                    "provider_verified": False,
+                },
+            )
 
     if order.status in {"confirmed", "packed", "shipped", "delivered"}:
         attributed_referral = db.query(AdConversion).filter(
