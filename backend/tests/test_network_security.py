@@ -182,6 +182,9 @@ def test_compose_and_deploy_configs_have_no_insecure_secret_fallback():
     assert "${secret_key:?set secret_key" in deploy.lower()
     assert 'ENVIRONMENT: development' in compose
     assert 'ENVIRONMENT: production' in deploy
+    assert 'redis:' in deploy
+    assert 'worker:' in deploy
+    assert 'REDIS_URL: redis://redis:6379/0' in deploy
 
 
 def _request(peer: str, forwarded: str = "") -> Request:

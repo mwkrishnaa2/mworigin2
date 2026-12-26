@@ -226,7 +226,7 @@ Priority order is release risk, not feature excitement. The tracker has task IDs
 
 **OPS-01 — Make production work durable and recoverable**
 
-- **Status/root cause:** `backend/app/workers/runner.py` uses destructive `BLPOP`; a process crash after pop can lose a job. Production Compose does not run Redis or worker. `/health` is static liveness only. No verified backup/restore rehearsal exists.
+- **Status/root cause:** locally resolved for queue mechanics; staging evidence pending. Redis jobs now use pending/processing/dead-letter state, bounded retries and crash recovery. Production Compose defines Redis and worker services. `/health` remains static liveness; dependency-aware readiness, Redis/PostgreSQL crash rehearsal and backup/restore remain pending.
 - **Start:** `backend/app/services/queue.py`, `backend/app/workers/runner.py`, `backend/app/main.py`, `deploy/docker-compose.prod.yml`, `backend/Dockerfile`.
 - **Next action:** adopt an acknowledged/recoverable queue with bounded retries/dead-letter visibility; wire Redis and worker with health checks; retain `/health` as liveness and add dependency-aware readiness; add safe backup/restore scripts/docs and rehearse only against disposable data.
 - **Dependencies:** choose RPO/RTO, encryption/retention, network/proxy topology and operational owner before a live deployment.

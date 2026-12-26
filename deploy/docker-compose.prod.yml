@@ -1,4 +1,16 @@
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   db:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -28,10 +40,31 @@ services:
       REQUIRE_EXTERNAL_ORDER_SIGNATURE: "true"
       UPLOAD_DIR: /app/uploads
       RATE_LIMIT_ENABLED: "true"
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ../data/uploads:/app/uploads
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: ../backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.workers.runner"]
+    environment:
+      ENVIRONMENT: production
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-minuteway}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-minuteway}
+      REDIS_URL: redis://redis:6379/0
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - ../data/uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   frontend:
@@ -58,3 +91,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  redis_data:
