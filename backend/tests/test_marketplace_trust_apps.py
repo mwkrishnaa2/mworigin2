@@ -1,5 +1,5 @@
 from app.core.config import settings
-from app.models import DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
+from app.models import AppInstallation, DeveloperTestStore, DeveloperTestStoreLogRateLimit, Product, Seller, User
 from tests.conftest import auth_headers, create_product, make_admin, register
 from tests.test_commerce import csrf_headers, order_payload
 from tests.test_seller_website import create_website, make_seller
@@ -389,6 +389,10 @@ def test_developer_app_metadata_and_install_contract(client, db):
         headers=auth_headers(admin.id, "admin"),
     )
     assert suspended.status_code == 200
+    seller_row = db.query(Seller).filter_by(user_id=seller["id"]).one()
+    suspended_installation = db.query(AppInstallation).filter_by(app_id=app["id"], seller_id=seller_row.id).one()
+    assert suspended_installation.enabled is False
+    assert suspended_installation.status == "suspended"
     uninstall = client.delete(
         f"/api/v1/seller/apps/{app['slug']}/install",
         headers=seller_headers,

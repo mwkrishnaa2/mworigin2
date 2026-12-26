@@ -84,7 +84,7 @@ Canonical `User`, `Seller`, `Product`, `Enquiry`, `Quotation` and `Order` record
 
 ### Verification performed for this handover
 
-- Backend: full suite passed (95 tests; one Starlette/httpx deprecation warning).
+- Backend: full suite passed (104 tests collected/exercised; one Starlette/httpx `TestClient` deprecation warning).
 - Frontend: 10 tests passed in four files.
 - Frontend TypeScript and production Vite build passed; Vite reports a 780.70 kB minified JavaScript chunk over its 500 kB advisory.
 - Fresh disposable SQLite migration to `crm003`: passed.

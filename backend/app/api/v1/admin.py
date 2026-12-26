@@ -1866,6 +1866,14 @@ def review_app(
         app.status = "suspended"
         app.rejection_reason = payload.reason.strip()
         body = f"Your app '{app.name}' was suspended: {app.rejection_reason}"
+    if payload.action in {"reject", "suspend"}:
+        db.query(AppInstallation).filter(AppInstallation.app_id == app.id).update(
+            {
+                AppInstallation.enabled: False,
+                AppInstallation.status: "suspended",
+            },
+            synchronize_session=False,
+        )
     app.reviewed_by = admin.id
     app.reviewed_at = utcnow()
     notify(db, app.developer_user_id, "app.reviewed", "App review decision", body, "/developer/apps")

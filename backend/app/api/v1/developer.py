@@ -332,6 +332,13 @@ def update_app(app_id: str, payload: AppUpdateIn, user: CurrentDeveloper, db: Se
     if app.status == "approved":
         app.status = "changes_requested"
         app.rejection_reason = "Version update submitted for re-review"
+        db.query(AppInstallation).filter(AppInstallation.app_id == app.id).update(
+            {
+                AppInstallation.enabled: False,
+                AppInstallation.status: "suspended",
+            },
+            synchronize_session=False,
+        )
     audit.record(db, user, "app.updated", "app", app.id, {"fields": sorted(data)})
     db.commit()
     return AppOut.model_validate(app)

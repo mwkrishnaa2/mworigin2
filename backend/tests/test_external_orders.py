@@ -206,6 +206,92 @@ def test_supplier_event_updates_referral_and_buyer_order_idempotently(client, db
     assert row["website_mode"] == "external"
 
 
+def test_external_event_replay_cannot_regress_later_state(client):
+    _, headers, product, _ = make_seller_with_external_checkout(client)
+    api_key = make_api_key(client, headers)
+    referral = client.post(
+        f"/api/v1/public/products/{product['id']}/external-checkout",
+        json={"quantity": 1},
+        headers=csrf_headers(client),
+    )
+    assert referral.status_code == 200, referral.text
+    referral_code = referral.json()["referral_code"]
+
+    delivered = {
+        "referral_id": referral_code,
+        "supplier_order_id": "SUP-ORD-MONO",
+        "event": "order_delivered",
+        "event_id": "mono-delivered",
+        "occurred_at": "2026-12-10T13:00:00+05:30",
+        "payment_status": "paid",
+    }
+    delivered_response = signed_event(client, api_key, delivered)
+    assert delivered_response.status_code == 200, delivered_response.text
+
+    replay_confirmed = signed_event(
+        client,
+        api_key,
+        {
+            **delivered,
+            "event": "order_confirmed",
+            "event_id": "mono-confirmed",
+            "occurred_at": "2026-12-10T12:30:00+05:30",
+            "status": "pending",
+            "payment_status": "failed",
+        },
+    )
+    assert replay_confirmed.status_code == 422
+
+    replay_later_confirmed = signed_event(
+        client,
+        api_key,
+        {
+            **delivered,
+            "event": "order_confirmed",
+            "event_id": "mono-confirmed-later",
+            "occurred_at": "2026-12-10T14:00:00+05:30",
+            "status": "pending",
+            "payment_status": "failed",
+        },
+    )
+    assert replay_later_confirmed.status_code == 200
+
+    tracking = client.get(f"/api/v1/public/external-orders/{referral_code}")
+    assert tracking.status_code == 200, tracking.text
+    assert tracking.json()["order_status"] == "delivered"
+    assert tracking.json()["payment_status"] == "paid"
+
+
+def test_external_event_out_of_order_is_rejected(client):
+    _, headers, product, _ = make_seller_with_external_checkout(client)
+    api_key = make_api_key(client, headers)
+    referral = client.post(
+        f"/api/v1/public/products/{product['id']}/external-checkout",
+        json={"quantity": 1},
+        headers=csrf_headers(client),
+    )
+    assert referral.status_code == 200, referral.text
+    referral_code = referral.json()["referral_code"]
+
+    shipped = {
+        "referral_id": referral_code,
+        "supplier_order_id": "SUP-ORD-ORDER",
+        "event": "order_shipped",
+        "event_id": "order-shipped",
+        "occurred_at": "2026-12-10T13:00:00+05:30",
+    }
+    assert signed_event(client, api_key, shipped).status_code == 200
+
+    older_confirmed = {
+        **shipped,
+        "event": "order_confirmed",
+        "event_id": "order-confirmed-old",
+        "occurred_at": "2026-12-10T12:00:00+05:30",
+    }
+    response = signed_event(client, api_key, older_confirmed)
+    assert response.status_code == 422
+
+
 def test_external_event_without_event_id_is_duplicate_across_timestamp_changes(client):
     _, headers, product, _ = make_seller_with_external_checkout(client)
     api_key = make_api_key(client, headers)

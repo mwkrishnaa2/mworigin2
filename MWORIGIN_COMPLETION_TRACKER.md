@@ -33,8 +33,8 @@ Statuses describe repository evidence, not live production deployment.
 - Feature branch audit fixes: full backend suite passed on 2026-12-26, with App Ecosystem/security/external-order focused regressions included.
 - Frontend: 10 tests passed; TypeScript and Vite production build passed on the feature branch.
 - Fresh SQLite migration upgrade reached single head `667daf571701`; `alembic check` reported no new upgrade operations.
-- Security fixes locally verified: weak production JWT secrets rejected, external supplier fallback event keys deduplicate replayed timestamps, webhook deliveries include timestamp/delivery ID and signed envelopes.
-- Backend: full test suite passed; 95 test cases were exercised; one Starlette/httpx `TestClient` deprecation warning.
+- Adversarial security fixes locally verified: weak/missing production JWT secrets are rejected; external-order replay, timestamp-modified replay and out-of-order events are regression-tested; later-to-earlier order/payment state changes are blocked; suspended/rejected apps lose active installations and webhook dispatch; app webhook URLs require a signing secret.
+- Backend: full test suite passed; 104 test cases were collected and exercised; one Starlette/httpx `TestClient` deprecation warning.
 - Vite advisory: 780.70 kB minified main JavaScript chunk.
 - PostgreSQL, browser E2E, production deployment, live providers, backups/restores and egress topology are not verified.
 

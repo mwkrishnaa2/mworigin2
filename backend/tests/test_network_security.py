@@ -1,4 +1,7 @@
 import socket
+import hashlib
+import hmac
+from pathlib import Path
 from ipaddress import ip_address
 
 import pytest
@@ -19,6 +22,18 @@ from app.services.tasks import _signed_webhook_envelope
 def test_production_settings_reject_weak_secret():
     with pytest.raises(ValueError, match="SECRET_KEY"):
         Settings(environment="production", secret_key="short")
+    with pytest.raises(ValueError, match="SECRET_KEY"):
+        Settings(environment="production", secret_key="")
+    with pytest.raises(ValueError, match="SECRET_KEY"):
+        Settings(
+            environment="production",
+            secret_key="change-me-in-production-please-use-a-long-random-secret",
+        )
+
+
+def test_development_settings_accept_local_development_secret():
+    settings_value = Settings(environment="development")
+    assert settings_value.secret_key
 
 
 def test_signed_webhook_envelope_has_timestamp_delivery_id_and_signed_body():
@@ -32,6 +47,36 @@ def test_signed_webhook_envelope_has_timestamp_delivery_id_and_signed_body():
     assert timestamp == "1700000000"
     assert delivery_id == "delivery-123"
     assert len(signature) == 64
+    expected = hmac.new(
+        b"whsec_test",
+        b"1700000000.delivery-123.{\"event\":\"test\"}",
+        hashlib.sha256,
+    ).hexdigest()
+    assert signature == expected
+    modified = hmac.new(
+        b"whsec_test",
+        b"1700000000.delivery-123.{\"event\":\"modified\"}",
+        hashlib.sha256,
+    ).hexdigest()
+    assert modified != signature
+    retry_signature = _signed_webhook_envelope(
+        "whsec_test",
+        "delivery-123",
+        body,
+        1700000000,
+    )[2]
+    assert retry_signature == signature
+
+
+def test_compose_and_deploy_configs_have_no_insecure_secret_fallback():
+    root = Path(__file__).resolve().parents[2]
+    compose = (root / "docker-compose.yml").read_text()
+    deploy = (root / "deploy/docker-compose.prod.yml").read_text()
+    assert "${secret_key:-" not in compose.lower()
+    assert "${secret_key:?set secret_key" in compose.lower()
+    assert "${secret_key:?set secret_key" in deploy.lower()
+    assert 'ENVIRONMENT: development' in compose
+    assert 'ENVIRONMENT: production' in deploy
 
 
 def _request(peer: str, forwarded: str = "") -> Request:
@@ -75,9 +120,13 @@ def test_app_webhook_config_is_validated_on_create_and_update():
         AppInstallIn(config={"webhook_url": "http://127.0.0.1/internal"})
     with pytest.raises(ValueError):
         AppInstallationUpdateIn(config={"webhook_url": "https://example.com:444/hook"})
-    assert AppInstallIn(config={"webhook_url": "https://hooks.example.com/events"}).config[
-        "webhook_url"
-    ] == "https://hooks.example.com/events"
+    with pytest.raises(ValueError, match="webhook_secret"):
+        AppInstallIn(config={"webhook_url": "https://hooks.example.com/events"})
+    valid = AppInstallIn(config={
+        "webhook_url": "https://hooks.example.com/events",
+        "webhook_secret": "whsec_test_secret_16",
+    })
+    assert valid.config["webhook_url"] == "https://hooks.example.com/events"
 
 
 def test_webhook_resolution_rejects_mixed_public_and_private_addresses(monkeypatch):

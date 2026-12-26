@@ -163,6 +163,40 @@ def _payment_status_for(event: str, requested: str | None, current: str) -> str:
     return EVENT_PAYMENT_STATUS.get(event, current)
 
 
+_STATUS_RANK = {
+    "pending": 0,
+    "confirmed": 1,
+    "packed": 2,
+    "shipped": 3,
+    "delivered": 4,
+}
+_TERMINAL_STATUSES = {"cancelled", "returned"}
+
+
+def _monotonic_order_status(current: str, requested: str) -> str:
+    if requested not in _STATUS_RANK and requested not in _TERMINAL_STATUSES:
+        return current
+    if current in _TERMINAL_STATUSES:
+        return current
+    if requested in _TERMINAL_STATUSES:
+        return requested
+    if _STATUS_RANK[requested] < _STATUS_RANK.get(current, 0):
+        return current
+    return requested
+
+
+def _monotonic_payment_status(current: str, requested: str) -> str:
+    if requested not in {"pending", "paid", "cod_pending", "refunded", "failed"}:
+        return current
+    if current == "refunded":
+        return current
+    if current == "paid" and requested in {"pending", "cod_pending", "failed"}:
+        return current
+    if current in {"pending", "cod_pending", "failed"} and requested == "refunded":
+        return current
+    return requested
+
+
 def record_event(
     db: Session, *, seller: Seller, payload: ExternalOrderEventIn, signature_verified: bool
 ) -> tuple[ExternalCheckoutReferral, ExternalOrderEvent, bool]:
@@ -200,6 +234,21 @@ def record_event(
     )
     if existing:
         return referral, existing, True
+
+    latest_event = (
+        db.query(ExternalOrderEvent)
+        .filter(ExternalOrderEvent.referral_id == referral.id)
+        .order_by(ExternalOrderEvent.occurred_at.desc(), ExternalOrderEvent.created_at.desc())
+        .first()
+    )
+    if latest_event:
+        latest_at = latest_event.occurred_at
+        if latest_at.tzinfo is None:
+            latest_at = latest_at.replace(tzinfo=timezone.utc)
+        else:
+            latest_at = latest_at.astimezone(timezone.utc)
+        if occurred_at < latest_at:
+            raise ValidationError("External order event is older than the latest supplier event")
 
     order_status = _order_status_for(payload.event, payload.status, referral.status)
     payment_status = _payment_status_for(payload.event, payload.payment_status, referral.payment_status)
@@ -249,8 +298,11 @@ def record_event(
                     )
                 )
     else:
-        order.status = order_status or order.status
-        order.payment_status = payment_status or order.payment_status
+        order.status = _monotonic_order_status(order.status, order_status or order.status)
+        order.payment_status = _monotonic_payment_status(
+            order.payment_status,
+            payment_status or order.payment_status,
+        )
         if amount_paise:
             order.subtotal_paise = amount_paise
             order.total_paise = amount_paise

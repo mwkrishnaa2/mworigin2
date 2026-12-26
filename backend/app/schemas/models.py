@@ -76,6 +76,9 @@ def _validate_app_webhook_config(config: dict) -> None:
     if not isinstance(target, str):
         raise ValueError("webhook_url must be a string")
     parse_webhook_url(target)
+    secret = config.get("webhook_secret")
+    if not isinstance(secret, str) or len(secret.strip()) < 16:
+        raise ValueError("webhook_secret is required and must contain at least 16 characters")
 
 
 class RegisterIn(BaseModel):

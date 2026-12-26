@@ -426,6 +426,8 @@ def install(
     scopes: list[str] | None,
     config: dict | None,
 ) -> AppInstallation:
+    if app.status != "approved":
+        raise ValidationError("Only approved apps can be installed")
     profile = seller_profile(db, seller)
     comp = compatibility(app, profile)
     if not comp["compatible"]:
@@ -498,6 +500,8 @@ def update_installation(
     scopes: list[str] | None = None,
     installed_version: str | None = None,
 ) -> AppInstallation:
+    if app.status != "approved":
+        raise ValidationError("Suspended or unapproved apps cannot be configured")
     installation = (
         db.query(AppInstallation)
         .filter(AppInstallation.app_id == app.id, AppInstallation.seller_id == seller.id)
@@ -558,11 +562,18 @@ def dispatch_app_event(db: Session, seller_id: str, event: str, payload: dict) -
     )
     count = 0
     for installation, app in rows:
+        if app.status != "approved":
+            installation.enabled = False
+            continue
         if not app.extension_slots:
             continue
         config = installation.config or {}
         url = (config.get("webhook_url") or "").strip()
         if not url:
+            continue
+        secret = str(config.get("webhook_secret") or "").strip()
+        if len(secret) < 16:
+            report_error(db, seller, app, "Webhook secret is missing or too short.")
             continue
         try:
             parse_webhook_url(url)
